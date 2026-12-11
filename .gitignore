@@ -3,8 +3,54 @@
 ##
 ## Get latest from `dotnet new gitignore`
 
-# dotenv files
+# Local secrets and environment-specific configuration
 .env
+.env.*
+!.env.example
+[Ss]ecrets.json
+[Aa]ppsettings.*.json
+![Aa]ppsettings.Development.json
+![Aa]ppsettings.*.example.json
+![Aa]ppsettings.Example.json
+
+# Private keys, certificates and database exports
+*.key
+*.pem
+*.crt
+*.cer
+*.cert
+*.der
+*.p12
+*.p7b
+*.p7c
+*.jks
+*.keystore
+*.snk
+*.ppk
+id_rsa*
+id_ed25519*
+id_ecdsa*
+*.sql
+*.sql.gz
+*.sql.zip
+*.sql.bz2
+*.sql.xz
+*.sql.zst
+*.dump
+*.dump.gz
+*.bak
+[Dd]umps/
+
+# Runtime files and local storage roots
+[Aa]pp_[Dd]ata/
+[Uu]ploads/
+*-uploads/
+*_uploads/
+/.local/
+[Tt]mp/
+[Tt]emp/
+*.log.*
+*.temp
 
 # User-specific files
 *.rsuser
