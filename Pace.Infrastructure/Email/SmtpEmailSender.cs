@@ -9,30 +9,9 @@ using Pace.Application.Accounts;
 namespace Pace.Infrastructure.Email;
 
 internal sealed class SmtpEmailSender(IConfiguration configuration, bool development, ILogger<SmtpEmailSender> logger)
-    : IEmailSender, IPasswordRecoveryEmailSender
+    : AccountEmailSender
 {
-    public Task<bool> SendVerificationAsync(string email, string displayName, string code, CancellationToken cancellationToken) =>
-        SendAsync(email, displayName, "Verify your Daily Pace email",
-            $"Your Daily Pace verification code is {code}. It expires in 10 minutes.\n\nIf you did not request this code, you can ignore this email.",
-            $"<p>Enter this code to verify your email. It expires in 10 minutes.</p>{CodeBlock(code)}<p>If you did not request this code, you can ignore this email.</p>",
-            cancellationToken);
-
-    public Task<bool> SendResetCodeAsync(string email, string name, string code, CancellationToken cancellationToken) =>
-        SendAsync(email, name, "Reset your Daily Pace password",
-            $"Your Daily Pace password reset code is {code}. It expires in 10 minutes.\n\nIf you did not request this code, you can ignore this email.",
-            $"<p>Enter this code to reset your password. It expires in 10 minutes.</p>{CodeBlock(code)}<p>If you did not request this code, you can ignore this email.</p>",
-            cancellationToken);
-
-    public Task<bool> SendPasswordChangedAsync(string email, string name, CancellationToken cancellationToken) =>
-        SendAsync(email, name, "Your Daily Pace password was changed",
-            "Your password was changed and existing sessions were signed out. If you did not make this change, secure your email account and contact support.",
-            "<p>Your password was changed and existing sessions were signed out.</p><p>If you did not make this change, secure your email account and contact support.</p>",
-            cancellationToken);
-
-    private static string CodeBlock(string code) =>
-        $"<p style=\"font-size:28px;font-weight:bold;letter-spacing:.2em\">{WebUtility.HtmlEncode(code)}</p>";
-
-    private async Task<bool> SendAsync(string email, string displayName, string subject,
+    protected override async Task<bool> SendAsync(string email, string displayName, string subject,
         string textBody, string htmlBody, CancellationToken cancellationToken)
     {
         var settings = configuration.GetSection("EmailVerification:Smtp");
@@ -62,14 +41,8 @@ internal sealed class SmtpEmailSender(IConfiguration configuration, bool develop
             message.Subject = subject;
             message.Body = new BodyBuilder
             {
-                TextBody = $"Hi {displayName},\n\n{textBody}",
-                HtmlBody = $"""
-                    <main style="font-family:system-ui,sans-serif;max-width:480px;margin:32px auto">
-                      <h1>{WebUtility.HtmlEncode(subject)}</h1>
-                      <p>Hi {WebUtility.HtmlEncode(displayName)},</p>
-                      {htmlBody}
-                    </main>
-                    """
+                TextBody = RenderText(displayName, textBody),
+                HtmlBody = RenderHtml(displayName, subject, htmlBody)
             }.ToMessageBody();
 
             using var smtp = new SmtpClient();

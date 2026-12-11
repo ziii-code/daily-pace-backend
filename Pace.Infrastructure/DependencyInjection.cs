@@ -22,10 +22,27 @@ public static class DependencyInjection
         services.AddSingleton<IPasswordResetSecrets, PasswordResetSecrets>();
         services.AddScoped<IEmailVerificationStore, EmailVerificationStore>();
         services.AddScoped<IPasswordResetStore, PasswordResetStore>();
-        services.AddScoped(provider => new SmtpEmailSender(
-            configuration, development, provider.GetRequiredService<ILogger<SmtpEmailSender>>()));
-        services.AddScoped<IEmailSender>(provider => provider.GetRequiredService<SmtpEmailSender>());
-        services.AddScoped<IPasswordRecoveryEmailSender>(provider => provider.GetRequiredService<SmtpEmailSender>());
+        var emailProvider = configuration["EmailVerification:Provider"] ?? "Smtp";
+        switch (emailProvider)
+        {
+            case "Smtp":
+                services.AddScoped<AccountEmailSender>(provider => new SmtpEmailSender(
+                    configuration, development, provider.GetRequiredService<ILogger<SmtpEmailSender>>()));
+                break;
+            case "Resend":
+                var settings = new ResendEmailSettings(configuration);
+                services.AddHttpClient(ResendEmailSender.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10))
+                    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+                    .RemoveAllLoggers();
+                services.AddScoped<AccountEmailSender>(provider => new ResendEmailSender(
+                    provider.GetRequiredService<IHttpClientFactory>().CreateClient(ResendEmailSender.ClientName),
+                    settings, provider.GetRequiredService<ILogger<ResendEmailSender>>()));
+                break;
+            default:
+                throw new InvalidOperationException("EmailVerification:Provider must be Smtp or Resend.");
+        }
+        services.AddScoped<IEmailSender>(provider => provider.GetRequiredService<AccountEmailSender>());
+        services.AddScoped<IPasswordRecoveryEmailSender>(provider => provider.GetRequiredService<AccountEmailSender>());
         services.AddScoped<EmailVerificationService>();
         services.AddScoped<PasswordResetService>();
         services.AddScoped<PasswordCredentialUpdater>();

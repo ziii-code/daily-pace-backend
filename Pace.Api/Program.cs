@@ -73,8 +73,7 @@ builder.Services.AddOpenApi(options =>
     });
 });
 builder.Services.AddInfrastructure(builder.Configuration.GetConnectionString("DefaultConnection"));
-builder.Services.AddLocalProfilePictureStorage(
-    Path.Combine(builder.Environment.ContentRootPath, builder.Configuration["FileStorage:RootPath"] ?? "App_Data/uploads"),
+builder.Services.AddProfilePictureStorage(builder.Configuration, builder.Environment.ContentRootPath,
     builder.Environment.WebRootPath ?? Path.Combine(builder.Environment.ContentRootPath, "wwwroot"));
 builder.Services.AddEmailVerification(builder.Configuration, builder.Environment.IsDevelopment());
 builder.Services.AddPaceAuthentication(builder.Configuration);

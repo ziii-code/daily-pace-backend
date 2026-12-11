@@ -32,15 +32,32 @@ Enter secrets in Railway service variables. For local development, continue usin
 | `Jwt__Issuer`, `Jwt__Audience` | Stable identifiers for this deployment. |
 | `Jwt__SigningKey` | Base64 encoding of 32–128 cryptographically random bytes. Keep it stable across restarts. |
 | `EmailVerification__HmacKey` | A separate, stable Base64-encoded secret of 32–128 random bytes for email verification and recovery credentials. |
+| `EmailVerification__Provider` | Set `Resend` on Railway to use HTTPS. Set `Smtp` or omit it to keep MailKit SMTP, including local Mailpit. |
+| `EmailVerification__Resend__ApiKey` | Required for `Resend`. Enter the Resend sending key as a Railway secret. It starts with `re_`. |
+| `EmailVerification__Resend__From` | Required for `Resend`. Use an authorized address on the verified domain, for example `Daily Pace <no-reply@example.invalid>` with your real domain substituted. |
 | `EmailVerification__Smtp__Host`, `EmailVerification__Smtp__Port` | TLS-capable SMTP endpoint when outbound SMTP is supported. Port 465 uses implicit TLS. Other ports use STARTTLS. |
 | `EmailVerification__Smtp__From`, `EmailVerification__Smtp__Username`, `EmailVerification__Smtp__Password` | Authorized sender address and SMTP credentials. |
 | `EmailVerification__Smtp__UseLocalMailpit` | Omit or set `false` in Railway. Keep Mailpit local. |
-| `FileStorage__RootPath` | `/data/uploads` for the Railway-mounted volume. |
-| `RAILWAY_RUN_UID` | Set to `0` for the Railway-mounted volume. The entrypoint prepares its private uploads directory and drops to the unprivileged `app` user before starting .NET. |
 
-Mount a Railway volume at `/data`. Keep the API at one instance while it uses local file storage and in-process background queues and limits. Coordinate volume and database backups because the database tracks uploaded pictures. The default image runs as a non-root user. Custom storage mounts must be pre-provisioned for that user.
+## Private profile picture storage
 
-Source [Railway volumes](https://docs.railway.com/volumes).
+Create a Railway Storage Bucket in the API's environment. In the API service variables, set the following values. Replace `<bucket-service>` with the Railway name of that bucket service. Use the S3 bucket name Railway supplies in `BUCKET`.
+
+| API variable | Railway value |
+| --- | --- |
+| `FileStorage__Provider` | `S3` |
+| `FileStorage__S3__Endpoint` | `${{<bucket-service>.ENDPOINT}}`. Use the HTTPS base endpoint shown in Credentials. |
+| `FileStorage__S3__BucketName` | `${{<bucket-service>.BUCKET}}` |
+| `FileStorage__S3__Region` | `${{<bucket-service>.REGION}}`, typically `auto`. |
+| `FileStorage__S3__AccessKeyId` | `${{<bucket-service>.ACCESS_KEY_ID}}` |
+| `FileStorage__S3__SecretAccessKey` | `${{<bucket-service>.SECRET_ACCESS_KEY}}` |
+| `FileStorage__S3__ForcePathStyle` | Omit or use `false` for virtual-hosted style. Set `true` only if the bucket's Credentials tab specifies path-style addressing. |
+
+The API signs S3 requests over HTTPS and serves pictures through the existing authenticated endpoint. Keep the bucket private. The API issues no public or presigned URLs. The S3 configuration is validated at startup. Verify actual permissions and connectivity separately with a disposable account and upload, read, replace and delete its picture. For bucket-backed storage, leave the API volume detached and `RAILWAY_RUN_UID` unset. [Railway storage buckets](https://docs.railway.com/storage-buckets).
+
+Before switching an environment with existing pictures, pause profile picture writes and back up the originals. Copy each active local file named `<guid-without-dashes>` to `profile-pictures/<guid-without-dashes>` in the target bucket, preserving the filename and PNG bytes. Verify the copied objects before switching providers. To roll back after accepting bucket uploads, first reconcile pictures created or replaced since the cutover. Database picture IDs stay the same and no database migration is required. Keep age-based bucket expiry rules off the live profile picture prefix.
+
+For local development, omit `FileStorage__Provider` or set it to `Local`. The development default is `App_Data/uploads`. For a volume-backed Railway deployment instead, mount a volume at `/data`, set `FileStorage__Provider=Local`, `FileStorage__RootPath=/data/uploads` and `RAILWAY_RUN_UID=0`. The entrypoint prepares the upload folder before dropping privileges. Railway allows one volume per service and briefly interrupts volume-backed services on redeploy. The API still has in-process queues and limits, so keep it at one replica until those concerns are addressed separately. [Railway volume limits](https://docs.railway.com/volumes/reference).
 
 ## Health checks
 
@@ -67,9 +84,9 @@ Source [Railway pre-deploy commands](https://docs.railway.com/deployments/pre-de
 
 ## Email readiness
 
-The current MailKit sender handles verification, recovery and password-change messages. Railway Free, Trial and Hobby plans require an HTTPS email provider. On plans with outbound SMTP, verify delivery separately from the deployment health check.
+Set `EmailVerification__Provider=Resend` and supply the two Resend variables above. Verify the sending domain in Resend and configure its SPF and DKIM records. Use a send-only API key restricted to the sending domain where available. The API validates the settings at startup and sends registration verification, resend verification, password recovery and password-change messages over HTTPS. Test actual delivery separately from the deployment health check.
 
-For HTTPS delivery, use Resend's email API with a verified sending domain, SPF/DKIM and a dedicated send-only key. Implement the existing `IEmailSender` and `IPasswordRecoveryEmailSender` interfaces through a typed `HttpClient`, preserving the current templates and Mailpit for local development. Send to `POST https://api.resend.com/emails` over TLS and keep its bearer key and message bodies out of logs. The HTTPS sender is a separate integration and is required before verification and recovery can work on an SMTP-restricted Railway plan.
+Keep `Smtp` for local Mailpit. On Railway, SMTP is available on Pro and above. Free, Trial and Hobby require HTTPS email delivery.
 
 Sources [Railway outbound networking](https://docs.railway.com/networking/outbound-networking) and [Resend Send Email API](https://resend.com/docs/api-reference/emails/send-email).
 
