@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Pace.Application.Accounts;
+using Pace.Application.Calendar;
 using Pace.Infrastructure.Email;
 using Pace.Infrastructure.Persistence;
 using Pace.Infrastructure.Security;
@@ -16,6 +17,7 @@ public static class DependencyInjection
         IConfiguration configuration, bool development)
     {
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<UserCalendar>();
         services.AddSingleton(provider => new VerificationCodeProtector(
             configuration["EmailVerification:HmacKey"], provider.GetRequiredService<ILogger<VerificationCodeProtector>>()));
         services.AddSingleton<IVerificationCodeProtector>(provider => provider.GetRequiredService<VerificationCodeProtector>());

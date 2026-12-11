@@ -1,3 +1,5 @@
+using Pace.Domain.Preferences;
+
 namespace Pace.Domain.Entities;
 
 public sealed class UserPreferences
@@ -16,6 +18,8 @@ public sealed class UserPreferences
 
     public Guid UserId { get; private set; }
     public string Theme { get; private set; } = DefaultTheme;
+    public string Currency { get; private set; } = RegionalPreferences.DefaultCurrency;
+    public string Timezone { get; private set; } = RegionalPreferences.DefaultTimezone;
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
     public bool NotificationsEnabled { get; private set; } = true;
@@ -68,6 +72,34 @@ public sealed class UserPreferences
         if (Theme != theme)
         {
             Theme = theme;
+            UpdatedAt = now;
+        }
+    }
+
+    public void SetCurrency(string currency, DateTime now)
+    {
+        if (!RegionalPreferences.IsSupportedCurrency(currency))
+        {
+            throw new ArgumentException("Choose a supported uppercase currency code.", nameof(currency));
+        }
+
+        if (Currency != currency)
+        {
+            Currency = currency;
+            UpdatedAt = now;
+        }
+    }
+
+    public void SetTimezone(string timezone, DateTime now)
+    {
+        if (RegionalPreferences.FindTimezone(timezone) is null)
+        {
+            throw new ArgumentException("Choose a valid IANA time zone identifier.", nameof(timezone));
+        }
+
+        if (Timezone != timezone)
+        {
+            Timezone = timezone;
             UpdatedAt = now;
         }
     }

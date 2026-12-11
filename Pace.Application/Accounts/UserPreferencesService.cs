@@ -13,7 +13,7 @@ public sealed class UpdateThemeRequest
 }
 
 public sealed record PreferencesResponse(string Theme);
-public sealed record FullPreferencesResponse(string Theme, NotificationSettings Notifications);
+public sealed record FullPreferencesResponse(string Theme, NotificationSettings Notifications, string Currency, string Timezone);
 
 public interface IUserPreferencesStore
 {
@@ -41,8 +41,22 @@ public sealed class UserPreferencesService(ICurrentUser current, ISessionStore s
             return ToResponse(settings);
         }, cancellationToken);
 
+    public Task<FullPreferencesResponse?> SetCurrencyAsync(UpdateCurrencyRequest request, CancellationToken cancellationToken) =>
+        WithPreferencesAsync((settings, now) =>
+        {
+            settings.SetCurrency(request.Currency, now);
+            return ToResponse(settings);
+        }, cancellationToken);
+
+    public Task<FullPreferencesResponse?> SetTimezoneAsync(UpdateTimezoneRequest request, CancellationToken cancellationToken) =>
+        WithPreferencesAsync((settings, now) =>
+        {
+            settings.SetTimezone(request.Timezone, now);
+            return ToResponse(settings);
+        }, cancellationToken);
+
     private static FullPreferencesResponse ToResponse(UserPreferences settings) =>
-        new(settings.Theme, settings.GetNotifications());
+        new(settings.Theme, settings.GetNotifications(), settings.Currency, settings.Timezone);
 
     private Task<T?> WithPreferencesAsync<T>(Func<UserPreferences, DateTime, T> action,
         CancellationToken cancellationToken) where T : class

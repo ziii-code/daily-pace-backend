@@ -12,7 +12,7 @@ public sealed class UserPreferencesController(UserPreferencesService preferences
 {
     [HttpGet]
     [EndpointSummary("Get the authenticated user's preferences")]
-    [EndpointDescription("Returns the theme and saved notification settings. Spending and personal reminders have independent master switches.")]
+    [EndpointDescription("Returns the theme, preferred currency, IANA time zone, and saved notification settings.")]
     [ProducesResponseType<FullPreferencesResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<FullPreferencesResponse>> Get(CancellationToken cancellationToken)
@@ -63,6 +63,32 @@ public sealed class UserPreferencesController(UserPreferencesService preferences
     public async Task<ActionResult<PreferencesResponse>> Update(UpdateThemeRequest request, CancellationToken cancellationToken)
     {
         var result = await preferences.SetThemeAsync(request, cancellationToken);
+        return result is null ? Unauthorized() : Ok(result);
+    }
+
+    [HttpPut("currency")]
+    [EndpointSummary("Set the authenticated user's preferred currency")]
+    [EndpointDescription("Submit one supported uppercase ISO 4217 code. This setting is a preference and does not convert money or represent stored funds.")]
+    [ProducesResponseType<FullPreferencesResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<FullPreferencesResponse>> UpdateCurrency(
+        UpdateCurrencyRequest request, CancellationToken cancellationToken)
+    {
+        var result = await preferences.SetCurrencyAsync(request, cancellationToken);
+        return result is null ? Unauthorized() : Ok(result);
+    }
+
+    [HttpPut("timezone")]
+    [EndpointSummary("Set the authenticated user's time zone")]
+    [EndpointDescription("Submit one case-sensitive IANA identifier such as Africa/Lagos or America/New_York. UTC offset strings and Windows time zone names are invalid.")]
+    [ProducesResponseType<FullPreferencesResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<FullPreferencesResponse>> UpdateTimezone(
+        UpdateTimezoneRequest request, CancellationToken cancellationToken)
+    {
+        var result = await preferences.SetTimezoneAsync(request, cancellationToken);
         return result is null ? Unauthorized() : Ok(result);
     }
 }

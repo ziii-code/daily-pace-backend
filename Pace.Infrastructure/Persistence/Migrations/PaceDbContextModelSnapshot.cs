@@ -269,6 +269,13 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .HasPrecision(6)
                         .HasColumnType("datetime(6)");
 
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(3)
+                        .HasColumnType("varchar(3)")
+                        .HasDefaultValue("NGN");
+
                     b.Property<bool>("DailySpendingReminder")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("tinyint(1)")
@@ -321,6 +328,13 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .HasColumnType("varchar(6)")
                         .HasDefaultValue("system");
 
+                    b.Property<string>("Timezone")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasDefaultValue("Africa/Lagos");
+
                     b.Property<bool>("UpcomingReminderAlerts")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("tinyint(1)")
@@ -339,7 +353,11 @@ namespace Pace.Infrastructure.Persistence.Migrations
 
                     b.ToTable("UserPreferences", null, t =>
                         {
+                            t.HasCheckConstraint("CK_UserPreferences_Currency", "CAST(`Currency` AS BINARY) IN ('NGN', 'USD', 'GBP', 'EUR', 'GHS', 'CAD', 'ZAR')");
+
                             t.HasCheckConstraint("CK_UserPreferences_Theme", "CAST(`Theme` AS BINARY) IN ('system', 'light', 'dark')");
+
+                            t.HasCheckConstraint("CK_UserPreferences_Timezone", "CHAR_LENGTH(TRIM(`Timezone`)) > 0 AND `Timezone` NOT LIKE '+%' AND `Timezone` NOT LIKE '-%'");
                         });
                 });
 

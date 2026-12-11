@@ -1,5 +1,7 @@
 # Daily Pace authentication
 
+For authenticated preference requests and Swagger examples, see [Frontend integration](FRONTEND_INTEGRATION.md).
+
 The API requires `Jwt:Issuer`, `Jwt:Audience`, and a Base64-encoded `Jwt:SigningKey` with 32 to 128 random bytes. Startup fails if settings are missing or the signing key matches the email verification key. The API issues HS256 bearer tokens for 15 minutes, with 15 seconds of validation tolerance for clock skew.
 
 ## Local setup

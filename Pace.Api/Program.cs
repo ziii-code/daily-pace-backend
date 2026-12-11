@@ -1,9 +1,11 @@
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.OpenApi;
 using Pace.Api;
 using Pace.Api.Authentication;
 using Pace.Api.Hosting;
 using Pace.Application.Accounts;
+using Pace.Domain.Preferences;
 using Pace.Infrastructure;
 using Pace.Infrastructure.Persistence;
 using Pace.Infrastructure.Storage;
@@ -47,6 +49,22 @@ builder.Services.AddControllers().AddJsonOptions(options =>
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi(options =>
 {
+    options.AddSchemaTransformer((schema, context, _) =>
+    {
+        var requestType = context.JsonTypeInfo.Type;
+        if (requestType == typeof(UpdateCurrencyRequest) || requestType == typeof(UpdateTimezoneRequest))
+        {
+            schema.AdditionalPropertiesAllowed = false;
+        }
+
+        if ((requestType == typeof(UpdateCurrencyRequest) || requestType == typeof(FullPreferencesResponse)) &&
+            schema.Properties?.TryGetValue("currency", out var currency) == true && currency is OpenApiSchema code)
+        {
+            code.Enum = RegionalPreferences.SupportedCurrencies.Select(value => (JsonNode)JsonValue.Create(value)!).ToList();
+        }
+
+        return Task.CompletedTask;
+    });
     options.AddDocumentTransformer((document, _, _) =>
     {
         document.Info.Title = documentationTitle;

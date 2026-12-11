@@ -87,6 +87,8 @@ public sealed class MySqlUserPreferencesTests
             var other = await Register(otherEmail);
             var initial = await ReadSettings(owner.Id);
             Assert.Equal("system", initial.Theme);
+            Assert.Equal("NGN", initial.Currency);
+            Assert.Equal("Africa/Lagos", initial.Timezone);
             var defaults = new NotificationSettings(true, true, true, true, false, true, true, true, true, true, true, true);
             Assert.Equal(defaults, initial.GetNotifications());
             Assert.Equal(initial.CreatedAt, initial.UpdatedAt);
@@ -100,6 +102,8 @@ public sealed class MySqlUserPreferencesTests
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(Route)).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await Put(new { theme = "light" })).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await PutNotifications(defaults)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await PutRegional("currency", new { currency = "USD" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await PutRegional("timezone", new { timezone = "Europe/London" })).StatusCode);
             var ownerTokens = await Login(email);
             Authorize(ownerTokens);
             Assert.Equal("system", (await Get()).Theme);
@@ -184,6 +188,41 @@ public sealed class MySqlUserPreferencesTests
             Assert.True((await Get()).Notifications.Allows(PersonalReminderAlert.Upcoming));
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/auth/me")).StatusCode);
 
+            var beforeRegional = (await ReadSettings(owner.Id)).UpdatedAt;
+            foreach (var invalid in new object[] { new { }, new { currency = (string?)null }, new { currency = "" },
+                new { currency = "usd" }, new { currency = "JPY" }, new { currency = " USD" },
+                new { currency = "USD", userId = other.Id } })
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, (await PutRegional("currency", invalid)).StatusCode);
+            }
+            foreach (var invalid in new object[] { new { }, new { timezone = (string?)null }, new { timezone = "" },
+                new { timezone = "+01:00" }, new { timezone = "UTC+01:00" }, new { timezone = "Eastern Standard Time" }, new { timezone = "bad/zone" },
+                new { timezone = "America/New_York", currency = "USD" } })
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, (await PutRegional("timezone", invalid)).StatusCode);
+            }
+            Assert.Equal(beforeRegional, (await ReadSettings(owner.Id)).UpdatedAt);
+            clock.Advance(TimeSpan.FromMinutes(1));
+            var regional = await Task.WhenAll(PutRegional("currency", new { currency = "USD" }),
+                PutRegional("timezone", new { timezone = "America/New_York" }));
+            Assert.All(regional, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+            var savedRegion = await Get();
+            Assert.Equal("USD", savedRegion.Currency);
+            Assert.Equal("America/New_York", savedRegion.Timezone);
+            Assert.Equal(last, savedRegion.Theme);
+            Assert.Equal(restored, savedRegion.Notifications);
+            Assert.Equal(clock.GetUtcNow().UtcDateTime, (await ReadSettings(owner.Id)).UpdatedAt);
+            clock.Advance(TimeSpan.FromMinutes(1));
+            using var currencyNoOp = await PutRegional("currency", new { currency = "USD" });
+            using var timezoneNoOp = await PutRegional("timezone", new { timezone = "America/New_York" });
+            Assert.Equal(HttpStatusCode.OK, currencyNoOp.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, timezoneNoOp.StatusCode);
+            Assert.Equal(clock.GetUtcNow().UtcDateTime.AddMinutes(-1), (await ReadSettings(owner.Id)).UpdatedAt);
+            using var notificationsAgain = await PutNotifications(restored);
+            Assert.Equal(savedRegion, await notificationsAgain.Content.ReadFromJsonAsync<FullPreferencesResponse>());
+            Assert.Equal("NGN", (await ReadSettings(other.Id)).Currency);
+            Assert.Equal("Africa/Lagos", (await ReadSettings(other.Id)).Timezone);
+
             var saved = await ReadUser(owner.Id);
             Assert.Equal(original.FirstName, saved.FirstName);
             Assert.Equal(original.LastName, saved.LastName);
@@ -200,9 +239,13 @@ public sealed class MySqlUserPreferencesTests
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(Route)).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await Put(new { theme = "dark" })).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await PutNotifications(defaults)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await PutRegional("currency", new { currency = "GBP" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await PutRegional("timezone", new { timezone = "Europe/London" })).StatusCode);
             Authorize(await Login(email));
             Assert.Equal(last, (await Get()).Theme);
             Assert.Equal(restored, (await Get()).Notifications);
+            Assert.Equal("USD", (await Get()).Currency);
+            Assert.Equal("America/New_York", (await Get()).Timezone);
 
             var otherTokens = await Login(otherEmail);
             Authorize(otherTokens);
@@ -248,6 +291,8 @@ public sealed class MySqlUserPreferencesTests
             client.PutAsJsonAsync($"{Route}/notifications{query}", payload);
         Task<HttpResponseMessage> Put(object payload, string query = "") =>
             client.PutAsJsonAsync($"{Route}/theme{query}", payload);
+        Task<HttpResponseMessage> PutRegional(string preference, object payload) =>
+            client.PutAsJsonAsync($"{Route}/{preference}", payload);
         Task<User> ReadUser(Guid id) => database.Users.AsNoTracking().SingleAsync(user => user.Id == id);
         Task<UserPreferences> ReadSettings(Guid id) =>
             database.UserPreferences.AsNoTracking().SingleAsync(settings => settings.UserId == id);
