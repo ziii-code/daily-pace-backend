@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Pace.Api/Pace.Api.csproj" />
+  <Project Path="Pace.Application/Pace.Application.csproj" />
+  <Project Path="Pace.Domain/Pace.Domain.csproj" />
+  <Project Path="Pace.Infrastructure/Pace.Infrastructure.csproj" />
+  <Project Path="Pace.Tests/Pace.Tests.csproj" />
+</Solution>
