@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +13,7 @@ using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Pace.Api.Authentication;
 using Pace.Api.Controllers;
+using Pace.Api.Hosting;
 using Pace.Application.Accounts;
 using Pace.Domain.Entities;
 using Pace.Infrastructure;
@@ -22,6 +24,97 @@ namespace Pace.Tests;
 public sealed class LoginAuthenticationTests
 {
     private const string Password = " test only spaced password ";
+
+    [Fact]
+    public async Task Railway_transport_keeps_host_and_authentication_checks_independent_of_forwarded_headers()
+    {
+        var account = Account("railway-auth", verified: true);
+        var store = new TestLoginStore(account);
+        await using var app = await StartAsync(store, railway: true);
+        using var client = app.GetTestClient();
+        client.BaseAddress = new Uri("http://pace-test.up.railway.app");
+        client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
+        client.DefaultRequestHeaders.Add("X-Real-IP", "203.0.113.31");
+        client.DefaultRequestHeaders.Add("X-Forwarded-Host", "pace-test.up.railway.app");
+
+        using var wrongHost = await client.GetAsync("http://unknown.example.invalid/api/auth/me");
+        Assert.Equal(HttpStatusCode.BadRequest, wrongHost.StatusCode);
+        using var healthHost = await client.GetAsync("http://healthcheck.railway.app/api/auth/me");
+        Assert.Equal(HttpStatusCode.BadRequest, healthHost.StatusCode);
+        using var denied = await Me(client, null);
+        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+
+        using var login = await Login(client, account.Email, Password);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.True(login.Headers.Contains("Strict-Transport-Security"));
+        var token = (await login.Content.ReadFromJsonAsync<TokenResponse>())!.AccessToken;
+        using var allowed = await Me(client, token);
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+        store.Disable(account.Id);
+        using var disabled = await Me(client, token);
+        Assert.Equal(HttpStatusCode.Unauthorized, disabled.StatusCode);
+    }
+
+    [Fact]
+    public async Task Changing_spoofed_addresses_never_resets_anonymous_or_global_budgets()
+    {
+        await using var app = await StartAsync(new TestLoginStore(), railway: true);
+        using var client = app.GetTestClient();
+        client.BaseAddress = new Uri("http://pace-test.up.railway.app");
+        for (var index = 0; index < 121; index++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, index < 31 ? "/limited" : "/unpartitioned");
+            request.Headers.Add("X-Real-IP", $"203.0.113.{index + 1}");
+            request.Headers.Add("X-Forwarded-For", $"198.51.100.{index + 1}");
+            request.Headers.Add("Forwarded", $"for=192.0.2.{index + 1};proto=https");
+            using var response = await client.SendAsync(request);
+            Assert.Equal(index is 30 or 120 ? HttpStatusCode.TooManyRequests : HttpStatusCode.OK, response.StatusCode);
+            if (index == 0)
+            {
+                Assert.Equal("http", await response.Content.ReadFromJsonAsync<string>());
+            }
+        }
+        using var health = await client.GetAsync("http://healthcheck.railway.app/health/live");
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+    }
+
+    [Fact]
+    public async Task Railway_authenticated_budget_is_shared_by_sessions_but_separate_between_accounts()
+    {
+        var first = Account("railway-first", verified: true);
+        var second = Account("railway-second", verified: true);
+        await using var app = await StartAsync(new TestLoginStore(first, second), railway: true);
+        using var client = app.GetTestClient();
+        client.BaseAddress = new Uri("http://pace-test.up.railway.app");
+        async Task<string> SignIn(User user)
+        {
+            using var response = await Login(client, user.Email, Password);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<TokenResponse>())!.AccessToken;
+        }
+        var primary = await SignIn(first);
+        var anotherSession = await SignIn(first);
+        var otherAccount = await SignIn(second);
+        foreach (var token in new[] { primary, anotherSession })
+        {
+            for (var index = 0; index < 3; index++)
+            {
+                using var response = await AccountRequest(token);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            }
+        }
+        using var limited = await AccountRequest(anotherSession);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        using var separate = await AccountRequest(otherAccount);
+        Assert.Equal(HttpStatusCode.OK, separate.StatusCode);
+
+        async Task<HttpResponseMessage> AccountRequest(string token)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/account-limited");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            return await client.SendAsync(request);
+        }
+    }
 
     [Fact]
     public async Task Password_change_throttle_is_bounded_concurrent_and_separate_from_login()
@@ -202,11 +295,12 @@ public sealed class LoginAuthenticationTests
     }
 
     private static async Task<WebApplication> StartAsync(TestLoginStore store,
-        Dictionary<string, string?>? settings = null, CapturingLogger? logs = null)
+        Dictionary<string, string?>? settings = null, CapturingLogger? logs = null, bool railway = false)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
-            ApplicationName = typeof(AccountSessionController).Assembly.GetName().Name
+            ApplicationName = typeof(AccountSessionController).Assembly.GetName().Name,
+            EnvironmentName = railway ? "RemoteDevelopment" : null
         });
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
@@ -221,9 +315,40 @@ public sealed class LoginAuthenticationTests
         builder.Services.AddSingleton<ILoginStore>(store);
         builder.Services.AddSingleton<ISessionStore>(store);
         builder.Services.AddPaceAuthentication(Config(settings ?? Settings()));
+        if (railway)
+        {
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["RailwayIngress:Enabled"] = "true", ["PORT"] = "8080",
+                ["RAILWAY_PUBLIC_DOMAIN"] = "pace-test.up.railway.app",
+                ["RAILWAY_SERVICE_ID"] = Guid.NewGuid().ToString(),
+                ["RAILWAY_ENVIRONMENT_ID"] = Guid.NewGuid().ToString(),
+                ["AllowedHosts"] = "pace-test.up.railway.app;healthcheck.railway.app"
+            });
+            Assert.True(RailwayIngress.Configure(builder));
+            builder.Services.AddDeploymentHosting(builder.Configuration);
+            builder.Services.AddPaceRateLimiting(true);
+        }
         var app = builder.Build();
+        if (railway)
+        {
+            RailwayIngress.UseRailwayTransport(app);
+            app.UseRouting();
+            app.UseCors(DeploymentHosting.CorsPolicy);
+            RailwayIngress.UseRailwayRequestBudget(app);
+        }
         app.UseAuthentication();
         app.UseAuthorization();
+        if (railway)
+        {
+            app.UseRateLimiter();
+            app.MapDeploymentHealth();
+            app.MapGet("/limited", (HttpContext context) => Results.Ok(context.Request.Scheme))
+                .RequireRateLimiting("email-verification").AllowAnonymous();
+            app.MapGet("/unpartitioned", () => Results.Ok()).AllowAnonymous();
+            app.MapGet("/account-limited", () => Results.Ok())
+                .RequireAuthorization().RequireRateLimiting("profile-picture");
+        }
         app.MapControllers();
         await app.StartAsync();
         return app;

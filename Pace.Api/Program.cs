@@ -1,4 +1,3 @@
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.OpenApi;
 using Pace.Api;
@@ -38,6 +37,7 @@ if (migrate)
 }
 
 DeploymentHosting.ConfigurePort(builder);
+var railwayIngress = RailwayIngress.Configure(builder);
 builder.Services.AddDeploymentHosting(builder.Configuration);
 
 // Add services to the container.
@@ -50,6 +50,10 @@ builder.Services.AddOpenApi(options =>
     options.AddDocumentTransformer((document, _, _) =>
     {
         document.Info.Title = documentationTitle;
+        if (railwayIngress)
+        {
+            document.Servers = [new OpenApiServer { Url = "/" }];
+        }
         document.Components ??= new OpenApiComponents();
         document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
         document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
@@ -82,43 +86,25 @@ builder.Services.AddSingleton<VerificationResendQueue>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<VerificationResendQueue>());
 builder.Services.AddSingleton<PasswordResetQueue>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<PasswordResetQueue>());
-builder.Services.AddRateLimiter(options =>
-{
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddPolicy("email-verification", PerIpLimit);
-    options.AddPolicy("session-tokens", PerIpLimit);
-    options.AddPolicy("password-reset", PerIpLimit);
-    options.AddPolicy("profile-picture", context => RateLimitPartition.GetSlidingWindowLimiter(
-        context.Connection.RemoteIpAddress?.MapToIPv6().ToString() ?? "unknown",
-        _ => new SlidingWindowRateLimiterOptions
-        {
-            PermitLimit = 6,
-            Window = TimeSpan.FromMinutes(1),
-            SegmentsPerWindow = 6,
-            QueueLimit = 0
-        }));
-
-    static RateLimitPartition<string> PerIpLimit(HttpContext context) => RateLimitPartition.GetSlidingWindowLimiter(
-        context.Connection.RemoteIpAddress?.MapToIPv6().ToString() ?? "unknown",
-        _ => new SlidingWindowRateLimiterOptions
-        {
-            PermitLimit = 30,
-            Window = TimeSpan.FromMinutes(1),
-            SegmentsPerWindow = 6,
-            QueueLimit = 0
-        });
-});
+builder.Services.AddPaceRateLimiting(railwayIngress);
 
 var app = builder.Build();
-app.UseForwardedHeaders();
 
-if (app.Environment.IsDevelopment())
+if (railwayIngress)
 {
-    app.UseHttpsRedirection();
+    RailwayIngress.UseRailwayTransport(app);
 }
 else
 {
-    app.RequireHttpsExceptHealth();
+    app.UseForwardedHeaders();
+    if (app.Environment.IsDevelopment())
+    {
+        app.UseHttpsRedirection();
+    }
+    else
+    {
+        app.RequireHttpsExceptHealth();
+    }
 }
 
 if (DeploymentHosting.ShouldExposeSwagger(app.Environment, app.Configuration))
@@ -132,6 +118,10 @@ if (DeploymentHosting.ShouldExposeSwagger(app.Environment, app.Configuration))
 }
 app.UseRouting();
 app.UseCors(DeploymentHosting.CorsPolicy);
+if (railwayIngress)
+{
+    RailwayIngress.UseRailwayRequestBudget(app);
+}
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();

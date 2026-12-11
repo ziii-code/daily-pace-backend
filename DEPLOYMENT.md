@@ -13,12 +13,19 @@ Create a service from the repository root and use the Dockerfile builder. Leave 
 | `AllowedHosts` | A semicolon-separated list of public API hostnames and `healthcheck.railway.app`. Use hostnames without schemes or ports. |
 | `ReverseProxy__KnownProxies` | Comma-separated IP addresses for verified immediate ingress peers. |
 | `ReverseProxy__KnownNetworks` | Comma-separated CIDR ranges for verified immediate ingress peers. This can be used alongside individual IPs. |
-| `ReverseProxy__ClientIpHeader` | `X-Real-IP` for Railway ingress. The default for other proxies is `X-Forwarded-For`. |
+| `ReverseProxy__ClientIpHeader` | For an explicitly allowlisted reverse proxy outside Railway ingress mode. The default is `X-Forwarded-For`. |
+| `RailwayIngress__Enabled` | Set `true` only for the Railway remote development configuration below. Normal deployments retain explicit HTTPS and proxy checks. |
 | `Swagger__Enabled` | Set `true` in `RemoteDevelopment` to expose `/swagger` and `/openapi/v1.json`. Local `Development` defaults to enabled. Production always disables both. |
 
-Railway terminates public TLS and adds `X-Forwarded-Proto: https` and `X-Real-IP`. Verify the actual immediate ingress addresses or precise ingress ranges for this service before configuring trust. Public DNS addresses and point-of-presence identifiers do not identify the backend peer. If stable peers cannot be verified, use an ingress you control with explicit peer addresses and header replacement. The app processes one trusted hop. Leave the framework-wide forwarded headers switch unset. Outside local Development, ordinary requests without a trusted HTTPS scheme are rejected. Use the HTTPS API URL directly from Vercel.
+For Railway remote development, enable `RailwayIngress__Enabled=true`, set both environment names to `RemoteDevelopment`, and use one Railway-generated HTTPS hostname. Set `AllowedHosts` to exactly that hostname and `healthcheck.railway.app`. Railway supplies `RAILWAY_PUBLIC_DOMAIN`, `RAILWAY_SERVICE_ID`, `RAILWAY_ENVIRONMENT_ID`, and `PORT`. Keep the backend and MySQL free of public TCP proxies. Verify those settings before each rollout. Use the HTTPS API URL directly from Vercel.
 
-Sources [Railway public networking](https://docs.railway.com/networking/public-networking/specs-and-limits) and [ASP.NET Core forwarded-header trust](https://learn.microsoft.com/en-us/aspnet/core/breaking-changes/8/forwarded-headers-unknown-proxies?view=aspnetcore-10.0).
+This mode relies on Railway's TLS termination for public HTTP ingress and encrypted WireGuard transport to the API, including traffic on the private network. The API listener receives internal HTTP and ignores forwarding headers. Same-environment callers may be able to reach the API and set a valid Host, but cannot change abuse partitions or bypass JWT and session validation by sending headers. The healthcheck hostname can reach only the health endpoints. The public hostname sends HSTS. This mode assumes there is no separate unencrypted route to the API. Use a private Railway MySQL address and verified runtime permissions as before.
+
+Remote development uses a shared budget of 120 requests per minute and 16 concurrent requests before JWT authentication, with health probes exempt. Existing credential limits still apply per account or normalized login email, with a shared address budget in this mode. Endpoint limits use the validated account ID when available and a shared anonymous bucket otherwise. A hostile client can exhaust the shared allowance and cause temporary 429 responses, but cannot obtain a new allowance by spoofing client IP headers. Run one replica so the in-memory limits are shared. Public production requires a separate ingress and abuse-control review.
+
+Outside this mode, keep the existing explicit proxy allowlist and HTTPS enforcement. Leave framework-wide forwarded header switches unset in every environment.
+
+Sources [Railway public networking](https://docs.railway.com/networking/public-networking/specs-and-limits), [Railway private transport](https://docs.railway.com/networking/private-networking/how-it-works), and [ASP.NET Core forwarded-header trust](https://learn.microsoft.com/en-us/aspnet/core/breaking-changes/8/forwarded-headers-unknown-proxies?view=aspnetcore-10.0).
 
 CORS allows `https://daily-pace.vercel.app` to make API requests with bearer authorization and content-type headers. Preview URLs require an explicit policy change.
 

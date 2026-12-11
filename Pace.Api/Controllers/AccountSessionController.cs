@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Pace.Api.Authentication;
+using Pace.Api.Hosting;
 using Pace.Application.Accounts;
 using AccountUser = Pace.Domain.Entities.User;
 
@@ -29,7 +30,7 @@ public sealed class AccountSessionController(
         }
 
         var normalizedEmail = AccountUser.NormalizeEmail(request.Email);
-        var address = HttpContext.Connection.RemoteIpAddress?.MapToIPv6().ToString() ?? "unknown";
+        var address = AbuseProtection.AddressKey(HttpContext);
         if (!throttle.TryAcquire(address, normalizedEmail))
         {
             Response.Headers.RetryAfter = "60";

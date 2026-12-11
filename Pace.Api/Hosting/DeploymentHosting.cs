@@ -90,7 +90,7 @@ public static class DeploymentHosting
         (environment.IsDevelopment() || environment.IsEnvironment("RemoteDevelopment")) &&
         (configuration.GetValue<bool?>("Swagger:Enabled") ?? environment.IsDevelopment());
 
-    private static bool IsHealthProbe(HttpRequest request) =>
+    internal static bool IsHealthProbe(HttpRequest request) =>
         (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) &&
         (request.Path == LivePath || request.Path == ReadyPath);
 
