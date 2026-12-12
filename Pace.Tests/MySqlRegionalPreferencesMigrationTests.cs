@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using MySql.Data.MySqlClient;
+using Pace.Domain.Entities;
 using Pace.Infrastructure.Persistence;
 
 namespace Pace.Tests;
@@ -62,8 +63,7 @@ public sealed class MySqlRegionalPreferencesMigrationTests
             await Assert.ThrowsAsync<MySqlException>(() => database.Database.ExecuteSqlInterpolatedAsync(
                 $"UPDATE UserPreferences SET Timezone = {"+01:00"} WHERE UserId = {id}"));
 
-            await migrator.MigrateAsync();
-            Assert.Empty(await database.Database.GetPendingMigrationsAsync());
+            await migrator.MigrateAsync("20261211233949_AddFinancialCategories");
             var afterCategories = await database.UserPreferences.AsNoTracking().SingleAsync();
             Assert.Equal((id, "dark", "NGN", "Africa/Lagos", updated, false),
                 (afterCategories.UserId, afterCategories.Theme, afterCategories.Currency,
@@ -81,6 +81,43 @@ public sealed class MySqlRegionalPreferencesMigrationTests
                     {shared.Icon}, {shared.Color}, TRUE, FALSE, {created}, {updated})
                 """));
             Assert.Equal(1062, duplicate.Number);
+
+            Assert.Collection(await database.Database.GetPendingMigrationsAsync(),
+                migration => Assert.Equal("20261212072105_AddExpenses", migration),
+                migration => Assert.EndsWith("_EnforceExpenseDeletionConsistency", migration));
+            await migrator.MigrateAsync();
+            Assert.Empty(await database.Database.GetPendingMigrationsAsync());
+            Assert.Empty(await database.Expenses.AsNoTracking().ToListAsync());
+            Assert.Equal(27, await database.FinancialCategories.CountAsync());
+            Assert.Equal(existing.UpdatedAt, (await database.UserPreferences.AsNoTracking().SingleAsync()).UpdatedAt);
+            var expenseCategory = seeded.First(category => category.Type == FinancialCategory.Expense);
+            var submission = Guid.NewGuid();
+            var expenseId = Guid.NewGuid();
+            var expenseDate = new DateTime(2026, 1, 1);
+            await InsertExpense(expenseId, 15.25m, "USD", "card");
+            var expense = await database.Expenses.AsNoTracking().SingleAsync();
+            Assert.Equal((expenseId, id, submission, 15.25m, "USD", new DateOnly(2026, 1, 1)),
+                (expense.Id, expense.UserId, expense.ClientSubmissionId, expense.Amount, expense.Currency, expense.ExpenseDate));
+            Assert.Equal(1062, (await Assert.ThrowsAsync<MySqlException>(() =>
+                InsertExpense(Guid.NewGuid(), 15.25m, "USD", "card"))).Number);
+            foreach (var values in new[] { (0m, "USD", "card"), (1m, "usd", "card"), (1m, "USD", "CARD") })
+                Assert.Equal(3819, (await Assert.ThrowsAsync<MySqlException>(() =>
+                    InsertExpense(Guid.NewGuid(), values.Item1, values.Item2, values.Item3))).Number);
+            Assert.Equal(3819, (await Assert.ThrowsAsync<MySqlException>(() =>
+                database.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE Expenses SET DeletedAt = {created} WHERE Id = {expenseId}
+                    """))).Number);
+            Assert.Equal(1, await database.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE Expenses SET DeletedAt = {updated} WHERE Id = {expenseId}
+                """));
+
+            Task<int> InsertExpense(Guid recordId, decimal amount, string currency, string method) =>
+                database.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO Expenses (Id, UserId, ClientSubmissionId, SubmissionDigest, CategoryId,
+                        Amount, Currency, ExpenseDate, PaymentMethod, CreatedAt, UpdatedAt)
+                    VALUES ({recordId}, {id}, {submission}, {new byte[32]}, {expenseCategory.Id},
+                        {amount}, {currency}, {expenseDate}, {method}, {created}, {updated})
+                    """);
         }
         finally
         {

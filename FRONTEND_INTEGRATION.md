@@ -86,3 +86,73 @@ Salary, Business Income, Freelance, Allowance, Gifts, Investment Returns, Bonus,
 3. Attempt a case-only duplicate for the same type and confirm `409`. Attempt to archive a system category and confirm `403`.
 4. Archive the private category twice, then list with and without `includeArchived=true`. Restore it twice and confirm that its ID stays the same.
 5. Sign in as another account and confirm its attempts to read or change the private category return `404`. Revoke the original session and confirm requests with that token return `401`.
+
+## Expenses
+
+The five expense routes are available in the Railway remote-development API linked above. They require a bearer access token and an active session. For local testing, open `https://localhost:7209/swagger`.
+
+| Method | Route | Request | Success |
+| --- | --- | --- | --- |
+| POST | `/api/expenses` | Create body below | `201` with expense and `Location`, or `200` for an identical retry |
+| GET | `/api/expenses` | Optional filters and pagination below | `200` with `items`, `page`, `pageSize`, and `totalCount` |
+| GET | `/api/expenses/{id}` | Expense UUID | `200` with expense |
+| PUT | `/api/expenses/{id}` | Replace editable fields | `200` with updated expense |
+| DELETE | `/api/expenses/{id}` | Expense UUID | `204` with an empty body |
+
+**Create request**
+
+```json
+{
+  "clientSubmissionId": "f29e9339-f4c1-4973-be98-adf648df4320",
+  "categoryId": "c47e1000-62b7-47a1-8c14-000000000003",
+  "amount": 1250.50,
+  "currency": "NGN",
+  "expenseDate": "2026-12-11",
+  "paymentMethod": "card",
+  "description": "Groceries",
+  "notes": "Weekly shop"
+}
+```
+
+Use a positive JSON number that fits `decimal(18,2)` and has no fractional value beyond two decimal places. Choose a currency from `NGN`, `USD`, `GBP`, `EUR`, `GHS`, `CAD`, and `ZAR`. The supported payment methods are `cash`, `card`, `bank_transfer`, `mobile_money`, and `other`. These values are case-sensitive. Recording expenses requires no budget, income entry, bank connection, or starting balance.
+
+Send `expenseDate` as a local calendar date in `YYYY-MM-DD` format. Today is determined by the account's time zone. New or changed dates may be today or earlier, starting in year 1000. Later time zone changes leave saved dates intact. An active shared or caller-owned expense category can be selected. An archived category remains visible on existing expenses and can be retained when editing them.
+
+For a new expense, generate a fresh `clientSubmissionId` before sending the request and reuse that ID and original payload on retry. A successful retry returns the same expense ID and its current representation, even after edits. Reusing the ID with different values, or after deletion, returns `409`. IDs are scoped to the authenticated account.
+
+For PUT, send `categoryId`, `amount`, `expenseDate`, and `paymentMethod` along with optional `description` and `notes`. Omitted, null, and blank optional text clears the field. Text is trimmed and limited to 200 and 500 characters, respectively. Currency and submission ID are assigned on creation and are excluded from PUT. Changing the account currency preference leaves existing transaction currencies intact. Both write bodies reject extra fields.
+
+**Expense response**
+
+```json
+{
+  "id": "01987654-3210-4321-8765-012345678901",
+  "clientSubmissionId": "f29e9339-f4c1-4973-be98-adf648df4320",
+  "amount": 1250.50,
+  "currency": "NGN",
+  "expenseDate": "2026-12-11",
+  "paymentMethod": "card",
+  "description": "Groceries",
+  "notes": "Weekly shop",
+  "category": {
+    "id": "c47e1000-62b7-47a1-8c14-000000000003",
+    "name": "Groceries",
+    "isArchived": false
+  },
+  "createdAt": "2026-12-12T09:00:00+00:00",
+  "updatedAt": "2026-12-12T09:00:00+00:00"
+}
+```
+
+For GET collection requests, filter by inclusive `from` and `to` dates, `categoryId`, `currency`, and `paymentMethod`. Use `search` for a substring of description or notes (maximum 100 characters after trimming). Filters are combined. For example, `GET /api/expenses?from=2026-12-01&to=2026-12-31&currency=NGN&search=groceries&page=1&pageSize=20`. Page numbers start at 1. Page size defaults to 20 and accepts 1–100. `totalCount` is the number of matching undeleted expenses before pagination. Results sort descending by expense date, creation time, then ID.
+
+Validation errors return `400` with field-level ProblemDetails. Missing or expired authorization returns `401`. Missing, deleted, or other accounts' expenses return `404`. Deleting an expense hides it from reads and retains its submission ID.
+
+**Manual Swagger check**
+
+1. Sign in with a verified local account, authorize with the access token, and find an active expense category using `GET /api/categories?type=expense`.
+2. Create an expense dated today or earlier in your account's time zone. Check `201` and open the returned `Location`.
+3. Repeat the original POST and check `200` with the same expense ID. Change the amount while keeping the submission ID and check `409`.
+4. Edit the amount and description using PUT. Check that the original currency is still present. Call the list endpoint with date, category, currency, and pagination filters.
+5. If you used a custom category, archive it and check that the expense still returns its category with `isArchived: true`.
+6. Delete the expense, then check that GET returns `404` and an original POST retry returns `409`. Repeat a protected call without the bearer token and check `401`.

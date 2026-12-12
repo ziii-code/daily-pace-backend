@@ -5,6 +5,7 @@ using Pace.Api;
 using Pace.Api.Authentication;
 using Pace.Api.Hosting;
 using Pace.Application.Accounts;
+using Pace.Application.Expenses;
 using Pace.Domain.Preferences;
 using Pace.Domain.Entities;
 using Pace.Infrastructure;
@@ -69,6 +70,29 @@ builder.Services.AddOpenApi(options =>
             {
                 typeSchema.Enum = [JsonValue.Create(FinancialCategory.Expense)!, JsonValue.Create(FinancialCategory.Income)!];
             }
+        }
+
+        if (requestType == typeof(CreateExpenseRequest) || requestType == typeof(UpdateExpenseRequest) ||
+            requestType == typeof(ExpenseResponse))
+        {
+            if (requestType != typeof(ExpenseResponse))
+            {
+                schema.AdditionalPropertiesAllowed = false;
+                if (schema.Properties?.TryGetValue("amount", out var amount) == true && amount is OpenApiSchema amountSchema)
+                {
+                    amountSchema.Minimum = "0.01";
+                    amountSchema.Maximum = Expense.MaxAmount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    amountSchema.MultipleOf = 0.01m;
+                }
+                if (schema.Properties?.TryGetValue("description", out var description) == true && description is OpenApiSchema descriptionSchema)
+                    descriptionSchema.Description = "Optional. Up to 200 characters after trimming.";
+                if (schema.Properties?.TryGetValue("notes", out var notes) == true && notes is OpenApiSchema notesSchema)
+                    notesSchema.Description = "Optional. Up to 500 characters after trimming.";
+            }
+            if (schema.Properties?.TryGetValue("paymentMethod", out var method) == true && method is OpenApiSchema methodSchema)
+                methodSchema.Enum = Expense.PaymentMethods.Select(value => (JsonNode)JsonValue.Create(value)!).ToList();
+            if (schema.Properties?.TryGetValue("currency", out var expenseCurrency) == true && expenseCurrency is OpenApiSchema currencySchema)
+                currencySchema.Enum = RegionalPreferences.SupportedCurrencies.Select(value => (JsonNode)JsonValue.Create(value)!).ToList();
         }
 
         if ((requestType == typeof(UpdateCurrencyRequest) || requestType == typeof(FullPreferencesResponse)) &&
