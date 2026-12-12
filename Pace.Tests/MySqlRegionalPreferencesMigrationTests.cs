@@ -45,7 +45,7 @@ public sealed class MySqlRegionalPreferencesMigrationTests
                 VALUES ({id}, 'dark', {created}, {updated}, FALSE, FALSE)
                 """);
 
-            await migrator.MigrateAsync();
+            await migrator.MigrateAsync("20261211225639_AddCurrencyAndTimezonePreferences");
 
             var existing = await database.UserPreferences.AsNoTracking().SingleAsync();
             Assert.Equal(id, existing.UserId);
@@ -57,12 +57,30 @@ public sealed class MySqlRegionalPreferencesMigrationTests
             Assert.Equal(created, existing.CreatedAt);
             Assert.Equal(updated, existing.UpdatedAt);
             Assert.True((await database.Users.AsNoTracking().SingleAsync()).IsEmailVerified);
-            Assert.Empty(await database.Database.GetPendingMigrationsAsync());
-
             await Assert.ThrowsAsync<MySqlException>(() => database.Database.ExecuteSqlInterpolatedAsync(
                 $"UPDATE UserPreferences SET Currency = {"ngn"} WHERE UserId = {id}"));
             await Assert.ThrowsAsync<MySqlException>(() => database.Database.ExecuteSqlInterpolatedAsync(
                 $"UPDATE UserPreferences SET Timezone = {"+01:00"} WHERE UserId = {id}"));
+
+            await migrator.MigrateAsync();
+            Assert.Empty(await database.Database.GetPendingMigrationsAsync());
+            var afterCategories = await database.UserPreferences.AsNoTracking().SingleAsync();
+            Assert.Equal((id, "dark", "NGN", "Africa/Lagos", updated, false),
+                (afterCategories.UserId, afterCategories.Theme, afterCategories.Currency,
+                    afterCategories.Timezone, afterCategories.UpdatedAt, afterCategories.NotificationsEnabled));
+            Assert.Equal(id, (await database.Users.AsNoTracking().SingleAsync()).Id);
+            var seeded = await database.FinancialCategories.AsNoTracking().ToListAsync();
+            Assert.Equal(27, seeded.Count);
+            Assert.All(seeded, category => Assert.True(category.IsSystem && category.UserId is null));
+            var duplicateId = Guid.NewGuid();
+            var shared = seeded.First();
+            var duplicate = await Assert.ThrowsAsync<MySqlException>(() => database.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO FinancialCategories (Id, Name, NormalizedName, Type, Icon, Color,
+                    IsSystem, IsArchived, CreatedAt, UpdatedAt)
+                VALUES ({duplicateId}, {shared.Name}, {shared.NormalizedName}, {shared.Type},
+                    {shared.Icon}, {shared.Color}, TRUE, FALSE, {created}, {updated})
+                """));
+            Assert.Equal(1062, duplicate.Number);
         }
         finally
         {

@@ -1,4 +1,4 @@
-# Daily Pace preferences API
+# Daily Pace frontend integration
 
 Use the [Railway remote-development API](https://daily-pace-backend-production.up.railway.app) for frontend integration. The deployed contract is available in [Swagger](https://daily-pace-backend-production.up.railway.app/swagger) and the [OpenAPI document](https://daily-pace-backend-production.up.railway.app/openapi/v1.json).
 
@@ -27,3 +27,62 @@ Time zone defaults to `Africa/Lagos`. Send case-sensitive IANA names such as `Eu
 5. Try `{"currency":"usd"}`, `{"timezone":"+01:00"}`, or a body with an extra field. Confirm HTTP 400. Clear authorization or revoke the session and confirm HTTP 401.
 
 For a remote check, use the Railway Swagger URL and a dedicated test account. Local and Railway sessions are separate.
+
+## Financial categories
+
+Use the Railway remote-development API and Swagger links above for the Phase 4.1 financial category routes.
+
+Send a bearer access token on all six routes. The API uses the signed-in account to resolve ownership.
+
+| Method | Route | Request | Success |
+| --- | --- | --- | --- |
+| GET | `/api/categories` | Optional `type=income` or `type=expense` and `includeArchived=true` | `200` with an array of categories |
+| GET | `/api/categories/{id}` | Category UUID | `200` with the category |
+| POST | `/api/categories` | `{"name":"Cinema","type":"expense","icon":"film","color":"#5B21B6"}` | `201` with the category and its `Location` header |
+| PUT | `/api/categories/{id}` | `{"name":"Movie Night","icon":"film","color":"#1E40AF"}` | `200` with the updated category |
+| PATCH | `/api/categories/{id}/archive` | No body | `200` with `isArchived: true` |
+| PATCH | `/api/categories/{id}/restore` | No body | `200` with `isArchived: false` |
+
+```json
+{
+  "id": "01987654-3210-4321-8765-012345678901",
+  "name": "Cinema",
+  "type": "expense",
+  "icon": "film",
+  "color": "#5B21B6",
+  "isSystem": false,
+  "isArchived": false,
+  "createdAt": "2026-12-12T12:00:00+00:00",
+  "updatedAt": "2026-12-12T12:00:00+00:00"
+}
+```
+
+Lists contain system categories and the current account's categories, ordered by type, normalized name and ID. Archived categories are hidden by default. An owner can fetch their archived category directly. Archive and restore are idempotent and preserve the category ID. Archived names remain reserved.
+
+Names are trimmed and must contain 1–60 characters after trimming. Name matching is case-insensitive within an account and type. A shared name is reserved for the same type. Send `income` or `expense` exactly and a `#RRGGBB` color. The API returns uppercase hexadecimal digits. The update body accepts only `name`, `icon`, and `color`. Ownership and category type cannot be changed.
+
+- `400` returns validation problem details for invalid fields, unknown JSON properties, or invalid filters.
+- `401` means a missing or invalid bearer token or an inactive session.
+- `403` means a system category cannot be modified.
+- `404` means the category does not exist or is private to someone else.
+- `409` means another category of that type already uses the name.
+
+**Supported icons**
+
+`utensils`, `bus`, `shopping-basket`, `fuel`, `smartphone`, `house`, `zap`, `heart-pulse`, `graduation-cap`, `shopping-bag`, `film`, `heart-handshake`, `users`, `repeat`, `plane`, `credit-card`, `sparkles`, `ellipsis`, `briefcase`, `store`, `laptop`, `wallet`, `gift`, `trending-up`, `star`, `undo-2`, `coins`, `tag`.
+
+**Default expense categories**
+
+Food & Dining, Transportation, Groceries, Fuel, Airtime & Data, Housing & Rent, Utilities, Healthcare, Education, Shopping, Entertainment, Giving & Donations, Family & Support, Subscriptions, Travel, Debt Repayment, Personal Care, Other Expenses.
+
+**Default income categories**
+
+Salary, Business Income, Freelance, Allowance, Gifts, Investment Returns, Bonus, Refunds, Other Income.
+
+**Manual Swagger check**
+
+1. Open Railway Swagger using the link above. For local testing, start the HTTPS launch profile and open `https://localhost:7209/swagger`. Sign in as a verified test user and authorize with the access token.
+2. List categories and check the `expense` and `income` filters. Create a private expense category, open its `Location`, and rename it.
+3. Attempt a case-only duplicate for the same type and confirm `409`. Attempt to archive a system category and confirm `403`.
+4. Archive the private category twice, then list with and without `includeArchived=true`. Restore it twice and confirm that its ID stays the same.
+5. Sign in as another account and confirm its attempts to read or change the private category return `404`. Revoke the original session and confirm requests with that token return `401`.

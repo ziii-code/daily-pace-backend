@@ -61,6 +61,8 @@ public static class DependencyInjection
 
         services.AddScoped<IUserRegistrationStore, UserRegistrationStore>();
         services.AddScoped<IUserPreferencesStore, UserPreferencesStore>();
+        services.AddScoped<IFinancialCategoryStore, FinancialCategoryStore>();
+        services.AddScoped<FinancialCategoryService>();
         services.AddSingleton<IPasswordHasher<string>, PasswordHasher<string>>();
         services.AddScoped<IRegistrationPasswordHasher, RegistrationPasswordHasher>();
         services.AddSingleton<ILoginPasswordVerifier, LoginPasswordVerifier>();

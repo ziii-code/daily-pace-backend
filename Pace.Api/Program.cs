@@ -6,6 +6,7 @@ using Pace.Api.Authentication;
 using Pace.Api.Hosting;
 using Pace.Application.Accounts;
 using Pace.Domain.Preferences;
+using Pace.Domain.Entities;
 using Pace.Infrastructure;
 using Pace.Infrastructure.Persistence;
 using Pace.Infrastructure.Storage;
@@ -55,6 +56,19 @@ builder.Services.AddOpenApi(options =>
         if (requestType == typeof(UpdateCurrencyRequest) || requestType == typeof(UpdateTimezoneRequest))
         {
             schema.AdditionalPropertiesAllowed = false;
+        }
+
+        if (requestType == typeof(CreateCategoryRequest) || requestType == typeof(UpdateCategoryRequest))
+        {
+            schema.AdditionalPropertiesAllowed = false;
+            if (schema.Properties?.TryGetValue("icon", out var icon) == true && icon is OpenApiSchema iconSchema)
+            {
+                iconSchema.Enum = FinancialCategory.SupportedIcons.Select(value => (JsonNode)JsonValue.Create(value)!).ToList();
+            }
+            if (schema.Properties?.TryGetValue("type", out var type) == true && type is OpenApiSchema typeSchema)
+            {
+                typeSchema.Enum = [JsonValue.Create(FinancialCategory.Expense)!, JsonValue.Create(FinancialCategory.Income)!];
+            }
         }
 
         if ((requestType == typeof(UpdateCurrencyRequest) || requestType == typeof(FullPreferencesResponse)) &&

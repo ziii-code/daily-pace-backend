@@ -57,7 +57,7 @@ public static class DeploymentHosting
 
         services.AddCors(options => options.AddPolicy(CorsPolicy, policy => policy
             .WithOrigins("https://daily-pace.vercel.app")
-            .WithMethods("GET", "POST", "PUT", "DELETE")
+            .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
             .WithHeaders("Authorization", "Content-Type")));
         services.AddHealthChecks().AddCheck<DatabaseAvailabilityCheck>(
             "mysql", tags: [DatabaseTag], timeout: TimeSpan.FromSeconds(5));
