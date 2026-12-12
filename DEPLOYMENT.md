@@ -39,9 +39,13 @@ Enter secrets in Railway service variables. For local development, continue usin
 | `Jwt__Issuer`, `Jwt__Audience` | Stable identifiers for this deployment. |
 | `Jwt__SigningKey` | Base64 encoding of 32–128 cryptographically random bytes. Keep it stable across restarts. |
 | `EmailVerification__HmacKey` | A separate, stable Base64-encoded secret of 32–128 random bytes for email verification and recovery credentials. |
-| `EmailVerification__Provider` | Set `Resend` on Railway to use HTTPS. Set `Smtp` or omit it to keep MailKit SMTP, including local Mailpit. |
+| `EmailVerification__Provider` | Set `Mailgun` or `Resend` on Railway for HTTPS email. Set `Smtp` or omit it for MailKit SMTP, including local Mailpit. |
 | `EmailVerification__Resend__ApiKey` | Required for `Resend`. Enter the Resend sending key as a Railway secret. It starts with `re_`. |
 | `EmailVerification__Resend__From` | Required for `Resend`. Use an authorized address on the verified domain, for example `Daily Pace <no-reply@example.invalid>` with your real domain substituted. |
+| `EmailVerification__Mailgun__ApiKey` | Required for `Mailgun`. Store the sending domain's Mailgun API key as a Railway secret. Enter the key alone. |
+| `EmailVerification__Mailgun__Domain` | Required for `Mailgun`. Enter the Mailgun sending domain, such as `mg.example.invalid`. Use the domain name alone. |
+| `EmailVerification__Mailgun__Region` | Required for `Mailgun`. Use `US`, `EU`, or `AU` to match the sending domain's region. AU requires a Mailgun contract that supports the AU region. |
+| `EmailVerification__Mailgun__From` | Required for `Mailgun`. Use a sender authorized for the configured domain, such as `Daily Pace <no-reply@mg.example.invalid>`. |
 | `EmailVerification__Smtp__Host`, `EmailVerification__Smtp__Port` | TLS-capable SMTP endpoint when outbound SMTP is supported. Port 465 uses implicit TLS. Other ports use STARTTLS. |
 | `EmailVerification__Smtp__From`, `EmailVerification__Smtp__Username`, `EmailVerification__Smtp__Password` | Authorized sender address and SMTP credentials. |
 | `EmailVerification__Smtp__UseLocalMailpit` | Omit or set `false` in Railway. Keep Mailpit local. |
@@ -91,11 +95,15 @@ Source [Railway pre-deploy commands](https://docs.railway.com/deployments/pre-de
 
 ## Email readiness
 
-Set `EmailVerification__Provider=Resend` and supply the two Resend variables above. Verify the sending domain in Resend and configure its SPF and DKIM records. Use a send-only API key restricted to the sending domain where available. The API validates the settings at startup and sends registration verification, resend verification, password recovery and password-change messages over HTTPS. Test actual delivery separately from the deployment health check.
+For Mailgun, verify the sending domain in Mailgun and publish the SPF and DKIM records it provides. Use a domain-scoped sending key. Set `EmailVerification__Provider=Mailgun` and supply all four Mailgun settings above. The application sends over the HTTPS endpoint for the selected region. Mailgun sandbox domains can send only to authorized recipients.
+
+For Resend, set `EmailVerification__Provider=Resend` and supply the two Resend variables above. Verify the sending domain in Resend and configure its SPF and DKIM records. Use a send-only API key restricted to the sending domain where available.
+
+Both HTTPS providers validate their required settings at startup and handle registration verification, resend verification, password recovery, and password-change emails. Keep the existing HMAC secret when switching providers. Verify actual delivery separately from the deployment health check.
 
 Keep `Smtp` for local Mailpit. On Railway, SMTP is available on Pro and above. Free, Trial and Hobby require HTTPS email delivery.
 
-Sources [Railway outbound networking](https://docs.railway.com/networking/outbound-networking) and [Resend Send Email API](https://resend.com/docs/api-reference/emails/send-email).
+See [Railway outbound networking](https://docs.railway.com/networking/outbound-networking), [Resend Send Email API](https://resend.com/docs/api-reference/emails/send-email), and [Mailgun HTTP sending](https://documentation.mailgun.com/docs/mailgun/user-manual/sending-messages/send-http).
 
 ## Local verification
 

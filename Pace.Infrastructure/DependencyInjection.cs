@@ -40,8 +40,17 @@ public static class DependencyInjection
                     provider.GetRequiredService<IHttpClientFactory>().CreateClient(ResendEmailSender.ClientName),
                     settings, provider.GetRequiredService<ILogger<ResendEmailSender>>()));
                 break;
+            case "Mailgun":
+                var mailgun = new MailgunEmailSettings(configuration);
+                services.AddHttpClient(MailgunEmailSender.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10))
+                    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+                    .RemoveAllLoggers();
+                services.AddScoped<AccountEmailSender>(provider => new MailgunEmailSender(
+                    provider.GetRequiredService<IHttpClientFactory>().CreateClient(MailgunEmailSender.ClientName),
+                    mailgun, provider.GetRequiredService<ILogger<MailgunEmailSender>>()));
+                break;
             default:
-                throw new InvalidOperationException("EmailVerification:Provider must be Smtp or Resend.");
+                throw new InvalidOperationException("EmailVerification:Provider must be Smtp, Resend or Mailgun.");
         }
         services.AddScoped<IEmailSender>(provider => provider.GetRequiredService<AccountEmailSender>());
         services.AddScoped<IPasswordRecoveryEmailSender>(provider => provider.GetRequiredService<AccountEmailSender>());
