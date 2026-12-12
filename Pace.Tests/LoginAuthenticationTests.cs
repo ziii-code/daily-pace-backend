@@ -326,7 +326,7 @@ public sealed class LoginAuthenticationTests
                 ["AllowedHosts"] = "pace-test.up.railway.app;healthcheck.railway.app"
             });
             Assert.True(RailwayIngress.Configure(builder));
-            builder.Services.AddDeploymentHosting(builder.Configuration);
+            builder.Services.AddDeploymentHosting(builder.Configuration, builder.Environment);
             builder.Services.AddPaceRateLimiting(true);
         }
         var app = builder.Build();

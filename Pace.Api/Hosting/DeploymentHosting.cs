@@ -29,7 +29,8 @@ public static class DeploymentHosting
         builder.WebHost.UseUrls($"http://+:{port}");
     }
 
-    public static void AddDeploymentHosting(this IServiceCollection services, IConfiguration configuration)
+    public static void AddDeploymentHosting(this IServiceCollection services, IConfiguration configuration,
+        IHostEnvironment environment)
     {
         if (configuration.GetValue<bool>("ForwardedHeaders_Enabled") ||
             configuration.GetValue<bool>("ForwardedHeaders:Enabled") ||
@@ -55,10 +56,14 @@ public static class DeploymentHosting
             });
         }
 
-        services.AddCors(options => options.AddPolicy(CorsPolicy, policy => policy
-            .WithOrigins("https://daily-pace.vercel.app")
-            .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
-            .WithHeaders("Authorization", "Content-Type")));
+        services.AddCors(options => options.AddPolicy(CorsPolicy, policy =>
+        {
+            policy.WithOrigins("https://daily-pace.vercel.app")
+                .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
+                .WithHeaders("Authorization", "Content-Type");
+            if (environment.IsDevelopment() || environment.IsEnvironment("RemoteDevelopment"))
+                policy.WithOrigins("http://localhost:5173");
+        }));
         services.AddHealthChecks().AddCheck<DatabaseAvailabilityCheck>(
             "mysql", tags: [DatabaseTag], timeout: TimeSpan.FromSeconds(5));
     }

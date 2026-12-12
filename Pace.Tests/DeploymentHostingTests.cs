@@ -1,10 +1,10 @@
 using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Pace.Api.Hosting;
-using Pace.Infrastructure;
+using Pace.Infrastructure.Persistence;
 
 namespace Pace.Tests;
 
@@ -23,17 +23,47 @@ public sealed class DeploymentHostingTests
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/test")).StatusCode);
     }
 
+    [Theory]
+    [InlineData("Development", true)]
+    [InlineData("RemoteDevelopment", true)]
+    [InlineData("Production", false)]
+    [InlineData("Staging", false)]
+    public async Task Cors_allows_vercel_and_limits_localhost_to_development(string environment, bool allowLocalhost)
+    {
+        await using var app = await StartAsync(configureProxy: false, environment);
+        using var client = app.GetTestClient();
+        await CheckPreflight("https://daily-pace.vercel.app", true);
+        await CheckPreflight("http://localhost:5173", allowLocalhost);
+        await CheckPreflight("http://localhost:5174", false);
+        await CheckPreflight("https://example.invalid", false);
+
+        async Task CheckPreflight(string origin, bool allowed)
+        {
+            using var request = Preflight(origin);
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+            if (allowed)
+            {
+                Assert.Equal(origin, Assert.Single(response.Headers.GetValues("Access-Control-Allow-Origin")));
+                Assert.Equal(new[] { "GET", "POST", "PUT", "PATCH", "DELETE" }, Values("Access-Control-Allow-Methods"));
+                Assert.Equal(new[] { "authorization", "content-type" },
+                    Values("Access-Control-Allow-Headers").Select(header => header.ToLowerInvariant()));
+            }
+            else
+            {
+                Assert.False(response.Headers.Contains("Access-Control-Allow-Origin"));
+            }
+
+            string[] Values(string name) => response.Headers.GetValues(name)
+                .SelectMany(value => value.Split(',', StringSplitOptions.TrimEntries)).ToArray();
+        }
+    }
+
     [Fact]
-    public async Task Cors_allows_only_the_configured_frontend_and_health_remains_available_over_http()
+    public async Task Health_remains_available_over_http()
     {
         await using var app = await StartAsync(configureProxy: false);
         using var client = app.GetTestClient();
-        using var allowed = Preflight("https://daily-pace.vercel.app");
-        using var denied = Preflight("https://example.invalid");
-        var accepted = await client.SendAsync(allowed);
-        Assert.Equal("https://daily-pace.vercel.app", Assert.Single(accepted.Headers.GetValues("Access-Control-Allow-Origin")));
-        Assert.False((await client.SendAsync(denied)).Headers.Contains("Access-Control-Allow-Origin"));
-
         var live = await client.GetAsync(DeploymentHosting.LivePath);
         Assert.Equal(HttpStatusCode.OK, live.StatusCode);
         Assert.Equal("Healthy", await live.Content.ReadAsStringAsync());
@@ -49,7 +79,7 @@ public sealed class DeploymentHostingTests
     {
         var builder = WebApplication.CreateBuilder();
         builder.Configuration["ReverseProxy:KnownNetworks"] = "0.0.0.0/0";
-        Assert.Throws<InvalidOperationException>(() => builder.Services.AddDeploymentHosting(builder.Configuration));
+        Assert.Throws<InvalidOperationException>(() => builder.Services.AddDeploymentHosting(builder.Configuration, builder.Environment));
         builder.Configuration["PORT"] = "65536";
         Assert.Throws<InvalidOperationException>(() => DeploymentHosting.ConfigurePort(builder));
     }
@@ -87,14 +117,15 @@ public sealed class DeploymentHostingTests
         Assert.Equal(expected, DeploymentHosting.ShouldExposeSwagger(builder.Environment, builder.Configuration));
     }
 
-    private static async Task<WebApplication> StartAsync(bool configureProxy)
+    private static async Task<WebApplication> StartAsync(bool configureProxy, string environment = "Production")
     {
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         builder.WebHost.UseTestServer();
         builder.Configuration["ReverseProxy:KnownProxies"] = configureProxy ? "192.0.2.30" : null;
         builder.Configuration["ReverseProxy:ClientIpHeader"] = "X-Real-IP";
-        builder.Services.AddInfrastructure("Server=127.0.0.1;Port=1;Database=unused;Connection Timeout=1;Pooling=false");
-        builder.Services.AddDeploymentHosting(builder.Configuration);
+        builder.Services.AddDbContext<PaceDbContext>(options => options.UseMySQL(
+            "Server=127.0.0.1;Port=1;Database=unused;Connection Timeout=1;Pooling=false"));
+        builder.Services.AddDeploymentHosting(builder.Configuration, builder.Environment);
         var app = builder.Build();
         app.Use(async (context, next) =>
         {

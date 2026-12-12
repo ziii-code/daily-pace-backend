@@ -42,7 +42,7 @@ if (migrate)
 
 DeploymentHosting.ConfigurePort(builder);
 var railwayIngress = RailwayIngress.Configure(builder);
-builder.Services.AddDeploymentHosting(builder.Configuration);
+builder.Services.AddDeploymentHosting(builder.Configuration, builder.Environment);
 
 // Add services to the container.
 
