@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Pace.Application.Accounts;
 using Pace.Application.Calendar;
+using Pace.Application.Dashboard;
 using Pace.Application.Expenses;
 using Pace.Infrastructure.Email;
 using Pace.Infrastructure.Persistence;
@@ -74,6 +75,8 @@ public static class DependencyInjection
         services.AddScoped<FinancialCategoryService>();
         services.AddSingleton<UserCalendar>();
         services.AddScoped<IExpenseStore, ExpenseStore>();
+        services.AddScoped<IDashboardSnapshotStore, DashboardSnapshotStore>();
+        services.AddScoped<DashboardService>();
         services.AddScoped<ExpenseService>();
         services.AddSingleton<IPasswordHasher<string>, PasswordHasher<string>>();
         services.AddScoped<IRegistrationPasswordHasher, RegistrationPasswordHasher>();

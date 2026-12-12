@@ -156,3 +156,136 @@ Validation errors return `400` with field-level ProblemDetails. Missing or expir
 4. Edit the amount and description using PUT. Check that the original currency is still present. Call the list endpoint with date, category, currency, and pagination filters.
 5. If you used a custom category, archive it and check that the expense still returns its category with `isArchived: true`.
 6. Delete the expense, then check that GET returns `404` and an original POST retry returns `409`. Repeat a protected call without the bearer token and check `401`.
+
+## Dashboard summary
+
+Phase 4.2.1 adds a read-only snapshot for the signed-in account. Send `GET /api/dashboard/summary` with `Authorization: Bearer <accessToken>`. The request has no body or account ID. A successful response returns `200 OK`, JSON, and `Cache-Control: private, no-store`. Continue using `GET /api/auth/me` for the user's name. [Live dashboard endpoint](https://daily-pace-backend-production.up.railway.app/api/dashboard/summary) · [Swagger](https://daily-pace-backend-production.up.railway.app/swagger) · [OpenAPI](https://daily-pace-backend-production.up.railway.app/openapi/v1.json)
+
+**Example with spending**
+
+```json
+{
+  "asOf": "2026-12-12T11:00:00Z",
+  "localDate": "2026-12-12",
+  "timezone": "Africa/Lagos",
+  "summaryCurrency": "NGN",
+  "today": {
+    "spent": "3500.00",
+    "otherCurrenciesPresent": true,
+    "dailyLimit": null,
+    "remaining": null,
+    "pace": null
+  },
+  "streak": null,
+  "paceScore": null,
+  "week": [
+    { "date": "2026-12-06", "spent": "0.00", "dailyLimit": null },
+    { "date": "2026-12-07", "spent": "1200.00", "dailyLimit": null },
+    { "date": "2026-12-08", "spent": "0.00", "dailyLimit": null },
+    { "date": "2026-12-09", "spent": "0.00", "dailyLimit": null },
+    { "date": "2026-12-10", "spent": "0.00", "dailyLimit": null },
+    { "date": "2026-12-11", "spent": "0.00", "dailyLimit": null },
+    { "date": "2026-12-12", "spent": "3500.00", "dailyLimit": null }
+  ],
+  "recentExpenses": [
+    {
+      "id": "d60a2ef7-c523-4ff0-b12c-22e36cc1f97d",
+      "amount": "3500.00",
+      "currency": "NGN",
+      "expenseDate": "2026-12-12",
+      "createdAt": "2026-12-12T10:30:00Z",
+      "description": "Lunch at work",
+      "category": {
+        "id": "c47e1000-62b7-47a1-8c14-000000000001",
+        "name": "Food & Dining",
+        "icon": "utensils",
+        "color": "#9A3412",
+        "isArchived": false
+      }
+    },
+    {
+      "id": "3a65291b-d39d-4ffd-854b-dafedd28b07c",
+      "amount": "12.50",
+      "currency": "USD",
+      "expenseDate": "2026-12-12",
+      "createdAt": "2026-12-12T09:00:00Z",
+      "description": null,
+      "category": {
+        "id": "c47e1000-62b7-47a1-8c14-000000000003",
+        "name": "Groceries",
+        "icon": "shopping-basket",
+        "color": "#166534",
+        "isArchived": false
+      }
+    },
+    {
+      "id": "781de5b3-e1be-49e2-ab38-ea3c34dc91f8",
+      "amount": "1200.00",
+      "currency": "NGN",
+      "expenseDate": "2026-12-07",
+      "createdAt": "2026-12-07T14:30:00Z",
+      "description": null,
+      "category": {
+        "id": "c47e1000-62b7-47a1-8c14-000000000001",
+        "name": "Food & Dining",
+        "icon": "utensils",
+        "color": "#9A3412",
+        "isArchived": false
+      }
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `asOf` | UTC timestamp used for the snapshot. |
+| `localDate`, `timezone` | Current local date and the account's saved IANA timezone. All calendar dates use `YYYY-MM-DD`. |
+| `summaryCurrency` | The saved currency preference. Today and week total only expenses in this currency. Daily Pace performs no currency conversion. |
+| `today.spent` | Sum of visible expenses with today's saved expense date in the summary currency. `otherCurrenciesPresent` flags any visible expense in a different currency on that date. |
+| `week` | Seven local dates, oldest first. The final date and amount match `localDate` and `today.spent`. Empty days return `"0.00"`. |
+| `recentExpenses` | Up to four visible expenses sorted by saved expense date, creation timestamp, and ID, all descending. Each keeps its original currency and category. `createdAt` represents when the expense was logged. When `description` is null, the UI can show the category name. Archived categories still appear on historical expenses. |
+| `today.dailyLimit`, `today.remaining`, `today.pace`, `streak`, `paceScore`, `week[].dailyLimit` | Present and explicitly `null` in Phase 4.2.1. |
+
+Money is returned as decimal strings with exactly two fractional digits. Use decimal-safe arithmetic for comparisons. Changing the timezone can change the current date and seven-day window. Each expense keeps its original saved date. Soft-deleted expenses are excluded from every field.
+
+The nullable future shapes are `today.pace = {status, usedPercent, targetPercent}`, `streak = {days, throughDate}`, and `paceScore = {value, max}`. The approved pace statuses are `on_pace`, `slightly_ahead`, and `over_pace`. When a future budget module provides a remaining allowance, affordability checks compare against that allowance in the same currency. Until then, use the missing-allowance state.
+
+**Empty dashboard**
+
+```json
+{
+  "asOf": "2026-12-12T11:00:00Z",
+  "localDate": "2026-12-12",
+  "timezone": "Africa/Lagos",
+  "summaryCurrency": "NGN",
+  "today": { "spent": "0.00", "otherCurrenciesPresent": false, "dailyLimit": null, "remaining": null, "pace": null },
+  "streak": null,
+  "paceScore": null,
+  "week": [
+    { "date": "2026-12-06", "spent": "0.00", "dailyLimit": null },
+    { "date": "2026-12-07", "spent": "0.00", "dailyLimit": null },
+    { "date": "2026-12-08", "spent": "0.00", "dailyLimit": null },
+    { "date": "2026-12-09", "spent": "0.00", "dailyLimit": null },
+    { "date": "2026-12-10", "spent": "0.00", "dailyLimit": null },
+    { "date": "2026-12-11", "spent": "0.00", "dailyLimit": null },
+    { "date": "2026-12-12", "spent": "0.00", "dailyLimit": null }
+  ],
+  "recentExpenses": []
+}
+```
+
+**Refresh and errors**
+
+- Refresh after a successful expense create, edit, or delete, a currency or timezone preference change, a future budget or allowance change, a return to a stale dashboard, or a local date rollover.
+- Clear account-scoped data on logout or account switch. Distinguish loading, empty history, zero spending, missing allowance, unavailable pace metrics, and retryable errors.
+- For `401`, use the existing coordinated session refresh. For `429`, respect `Retry-After` when supplied. Network errors and transient `5xx` should allow retry.
+- Keep using the expense API for edits and full history. Quick-add requires an active expense category ID.
+
+**Manual Swagger check**
+
+1. Open Railway Swagger using the link above. For local testing, run `dotnet run --project Pace.Api --launch-profile https` and open `https://localhost:7209/swagger`.
+2. Call `GET /api/dashboard/summary` without authorization and check `401`. Sign in as a verified fictional test account and authorize with the returned access token.
+3. Call the summary and inspect `Cache-Control`, the seven dates, the saved time zone and currency, and the explicit null values.
+4. Record expenses in two currencies using active expense categories. Refresh and confirm that only the preferred currency contributes to the totals, while recent expenses preserve both currencies.
+5. Edit and delete an expense, change currency and timezone, and refresh after each action. Check the totals, date window, and recent records. Archive a custom category used by an expense and confirm the historical expense still shows that category.

@@ -5,6 +5,7 @@ using Pace.Api;
 using Pace.Api.Authentication;
 using Pace.Api.Hosting;
 using Pace.Application.Accounts;
+using Pace.Application.Dashboard;
 using Pace.Application.Expenses;
 using Pace.Domain.Preferences;
 using Pace.Domain.Entities;
@@ -95,6 +96,12 @@ builder.Services.AddOpenApi(options =>
                 currencySchema.Enum = RegionalPreferences.SupportedCurrencies.Select(value => (JsonNode)JsonValue.Create(value)!).ToList();
         }
 
+        if (requestType == typeof(DashboardPace) &&
+            schema.Properties?.TryGetValue("status", out var paceStatus) == true && paceStatus is OpenApiSchema paceStatusSchema)
+        {
+            paceStatusSchema.Enum = [JsonValue.Create("on_pace")!, JsonValue.Create("slightly_ahead")!, JsonValue.Create("over_pace")!];
+        }
+
         if ((requestType == typeof(UpdateCurrencyRequest) || requestType == typeof(FullPreferencesResponse)) &&
             schema.Properties?.TryGetValue("currency", out var currency) == true && currency is OpenApiSchema code)
         {
@@ -122,6 +129,17 @@ builder.Services.AddOpenApi(options =>
     });
     options.AddOperationTransformer((operation, context, _) =>
     {
+        if (context.Description.RelativePath == "api/dashboard/summary" &&
+            operation.Responses?.TryGetValue("200", out var response) == true && response is OpenApiResponse dashboardResponse)
+        {
+            dashboardResponse.Headers ??= new Dictionary<string, IOpenApiHeader>();
+            dashboardResponse.Headers["Cache-Control"] = new OpenApiHeader
+            {
+                Description = "private, no-store",
+                Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+            };
+        }
+
         if (!context.Description.ActionDescriptor.EndpointMetadata.OfType<IAllowAnonymous>().Any())
         {
             operation.Security = [new OpenApiSecurityRequirement
