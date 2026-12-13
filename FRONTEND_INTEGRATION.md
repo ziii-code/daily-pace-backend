@@ -443,7 +443,7 @@ In local Swagger, authorize with a verified test account. Create a source, alloc
 
 ## Financial Management Batch 3
 
-These contracts are available in the local API. Send `Authorization: Bearer <accessToken>` on every request. [Budget screen design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF?node-id=2-627) · [Desktop dashboard design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF?node-id=2-2) · [Mobile dashboard design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF?node-id=2-1510)
+These contracts are live in Railway RemoteDevelopment and available locally. See the [standalone Batch 3 handoff](DAILY_PACE_BATCH_3_FE_HANDOFF.md) for live URLs and frontend states. Send `Authorization: Bearer <accessToken>` on every request. [Budget screen design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF?node-id=2-627) · [Desktop dashboard design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF?node-id=2-2) · [Mobile dashboard design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF?node-id=2-1510)
 
 ### Monthly budgets
 

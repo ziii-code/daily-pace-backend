@@ -2,7 +2,7 @@
 
 ## Environments
 
-Railway rollout status: pending verification. The URLs below identify the existing remote-development service.
+Batch 3 is live in Railway RemoteDevelopment. The backend rollout used commit 337dbfa6c60b6ef0386242c7fb3921e58a4bb29c and deployment 5d901059-7e0d-49c5-8548-8204919cb10b.
 
 - [API base URL](https://daily-pace-backend-production.up.railway.app)
 - [Swagger](https://daily-pace-backend-production.up.railway.app/swagger)
@@ -14,7 +14,7 @@ Send bearer authorization with each request and JSON content type with writes. U
 
 ## Financial Management Batch 3
 
-Batch 3 contracts are listed below. See the rollout status above before integrating against Railway. Send `Authorization: Bearer <accessToken>` on every request. [Budget screen design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF?node-id=2-627) · [Desktop dashboard design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF?node-id=2-2) · [Mobile dashboard design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF?node-id=2-1510)
+The following Batch 3 contracts are available on the live API. Send `Authorization: Bearer <accessToken>` on every request. [Budget screen design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF?node-id=2-627) · [Desktop dashboard design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF?node-id=2-2) · [Mobile dashboard design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF?node-id=2-1510)
 
 ### Monthly budgets
 
