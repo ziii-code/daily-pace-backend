@@ -289,3 +289,66 @@ The nullable future shapes are `today.pace = {status, usedPercent, targetPercent
 3. Call the summary and inspect `Cache-Control`, the seven dates, the saved time zone and currency, and the explicit null values.
 4. Record expenses in two currencies using active expense categories. Refresh and confirm that only the preferred currency contributes to the totals, while recent expenses preserve both currencies.
 5. Edit and delete an expense, change currency and timezone, and refresh after each action. Check the totals, date window, and recent records. Archive a custom category used by an expense and confirm the historical expense still shows that category.
+
+## Income
+
+Phase 4.3 is available on Railway. All five routes require `Authorization: Bearer <accessToken>` and an active session. The API resolves ownership from the session. Recording income is optional. An income record tracks money received and has no effect on the dashboard spending totals, allowance, or any bank balance. [Live income API](https://daily-pace-backend-production.up.railway.app/api/incomes) · [Swagger](https://daily-pace-backend-production.up.railway.app/swagger)
+
+| Method | Route | Request | Success |
+| --- | --- | --- | --- |
+| POST | `/api/incomes` | Create body below | `201` with the record and `Location`, or `200` for an identical retry |
+| GET | `/api/incomes` | Optional filters and pagination | `200` with `items`, `page`, `pageSize`, and `totalCount` |
+| GET | `/api/incomes/{id}` | Income UUID | `200` with the record |
+| PUT | `/api/incomes/{id}` | Replace editable fields | `200` with the updated record |
+| DELETE | `/api/incomes/{id}` | Income UUID | `204` with an empty body |
+
+**Create request**
+
+```json
+{
+  "clientSubmissionId": "b9c0466b-2ad7-4c19-a37b-a89ed1873204",
+  "categoryId": "c47e1000-62b7-47a1-8c14-000000000101",
+  "amount": 250000.00,
+  "currency": "NGN",
+  "incomeDate": "2026-12-12",
+  "paymentMethod": "bank_transfer",
+  "description": "December salary",
+  "notes": "Monthly salary payment"
+}
+```
+
+**Income response**
+
+```json
+{
+  "id": "01987654-3210-4321-8765-012345678901",
+  "clientSubmissionId": "b9c0466b-2ad7-4c19-a37b-a89ed1873204",
+  "amount": 250000.00,
+  "currency": "NGN",
+  "incomeDate": "2026-12-12",
+  "paymentMethod": "bank_transfer",
+  "description": "December salary",
+  "notes": "Monthly salary payment",
+  "category": { "id": "c47e1000-62b7-47a1-8c14-000000000101", "name": "Salary", "isArchived": false },
+  "createdAt": "2026-12-12T11:00:00+00:00",
+  "updatedAt": "2026-12-12T11:00:00+00:00"
+}
+```
+
+- Send `amount` as a positive JSON number that fits `DECIMAL(18,2)`. The response uses a JSON number, matching the expense API. Supported currencies are `NGN`, `USD`, `GBP`, `EUR`, `GHS`, `CAD`, and `ZAR`. Supported payment methods are `cash`, `card`, `bank_transfer`, `mobile_money`, and `other`. Both lists are case-sensitive.
+- Use a visible, active shared or caller-owned income category for each new record. Historical records retain archived categories. Updates can retain an existing archived category or move to another active income category.
+- Send `incomeDate` as `YYYY-MM-DD`, starting in year 1000. The server checks new or changed dates against today in the user's saved time zone. Preference changes leave existing dates and currencies intact.
+- PUT accepts `categoryId`, `amount`, `incomeDate`, `paymentMethod`, and optional `description` and `notes`. It excludes `currency` and `clientSubmissionId`. Both requests reject extra JSON fields. Optional text is trimmed and capped at 200 and 500 characters. Blank, omitted, or null optional text is saved as null.
+- Reuse the original submission UUID and payload when retrying the same POST. An identical retry returns the current record and the same ID. Changed input or a submission UUID tied to a deleted record returns `409`. Concurrent identical submissions create one record. Submission IDs are scoped to the account and to income.
+
+List filters are inclusive `from` and `to`, `categoryId`, `currency`, `paymentMethod`, and `search`. Search matches a substring in description or notes, up to 100 characters after trimming. Filters combine. The default page is 1 with 20 items, and `pageSize` accepts 1–100. `totalCount` is the filtered count before pagination. Results sort descending by income date, creation time, then ID. For example, `GET /api/incomes?from=2026-12-01&currency=NGN&search=salary&page=1&pageSize=20`.
+
+Validation errors return `400` with field-level ProblemDetails. Missing, invalid, expired, or revoked authentication returns `401`. Missing, deleted, or other accounts' records return `404`. Deletion hides the record and retains its submission UUID.
+
+**Manual Swagger check**
+
+1. Open local Swagger at `https://localhost:7209/swagger`. Sign in with a verified fictional test account, then authorize with its bearer token.
+2. Find an active income category with `GET /api/categories?type=income`. Submit the example with a fresh submission UUID and a date no later than today in the account's time zone.
+3. Follow the `Location` from the `201` response. Repeat the original POST for `200`, then change the amount with the same submission UUID and confirm `409`.
+4. Update the record, list with filters, and confirm the original currency remains. If using a custom category, archive it and confirm the existing record still shows the archived category.
+5. Delete the record and confirm that GET returns `404`, an original POST retry returns `409`, and a protected request without the token returns `401`.

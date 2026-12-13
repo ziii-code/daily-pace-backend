@@ -20,6 +20,7 @@ public class PaceDbContext : DbContext
     public DbSet<PasswordResetAttempt> PasswordResetAttempts => Set<PasswordResetAttempt>();
     public DbSet<FinancialCategory> FinancialCategories => Set<FinancialCategory>();
     public DbSet<Expense> Expenses => Set<Expense>();
+    public DbSet<Income> Incomes => Set<Income>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

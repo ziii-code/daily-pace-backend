@@ -84,7 +84,10 @@ public sealed class MySqlRegionalPreferencesMigrationTests
 
             Assert.Collection(await database.Database.GetPendingMigrationsAsync(),
                 migration => Assert.Equal("20261212072105_AddExpenses", migration),
-                migration => Assert.EndsWith("_EnforceExpenseDeletionConsistency", migration));
+                migration => Assert.Equal("20261212073632_EnforceExpenseDeletionConsistency", migration),
+                migration => Assert.Equal("20261212204239_AddIncomes", migration));
+            await migrator.MigrateAsync("20261212073632_EnforceExpenseDeletionConsistency");
+            Assert.Equal("20261212204239_AddIncomes", Assert.Single(await database.Database.GetPendingMigrationsAsync()));
             await migrator.MigrateAsync();
             Assert.Empty(await database.Database.GetPendingMigrationsAsync());
             Assert.Empty(await database.Expenses.AsNoTracking().ToListAsync());
@@ -110,6 +113,63 @@ public sealed class MySqlRegionalPreferencesMigrationTests
             Assert.Equal(1, await database.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE Expenses SET DeletedAt = {updated} WHERE Id = {expenseId}
                 """));
+
+            Assert.Empty(await database.Incomes.AsNoTracking().ToListAsync());
+            var incomeCategory = seeded.First(category => category.Type == FinancialCategory.Income).Id;
+            var incomeId = Guid.NewGuid();
+            await using (var mysql = new MySqlConnection(connection.ConnectionString))
+            {
+                await mysql.OpenAsync();
+                await using var command = new MySqlCommand("SHOW CREATE TABLE Incomes", mysql);
+                await using var reader = await command.ExecuteReaderAsync();
+                Assert.True(await reader.ReadAsync());
+                var ddl = reader.GetString(1);
+                Assert.Contains("`Amount` decimal(18,2)", ddl, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("`IncomeDate` date", ddl, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("UNIQUE KEY `IX_Incomes_UserId_ClientSubmissionId` (`UserId`,`ClientSubmissionId`)", ddl);
+                Assert.Contains("KEY `IX_Incomes_UserId_DeletedAt_IncomeDate_CreatedAt_Id` (`UserId`,`DeletedAt`,`IncomeDate`,`CreatedAt`,`Id`)", ddl);
+                Assert.Contains("FOREIGN KEY (`UserId`) REFERENCES `Users` (`Id`)", ddl, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("FOREIGN KEY (`CategoryId`) REFERENCES `FinancialCategories` (`Id`)", ddl, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("CK_Incomes_DeletionTimestamp", ddl);
+            }
+            var restrictiveForeignKeys = await database.Database.SqlQueryRaw<int>("""
+                SELECT COUNT(*) AS Value FROM information_schema.REFERENTIAL_CONSTRAINTS
+                WHERE CONSTRAINT_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'incomes'
+                    AND DELETE_RULE IN ('RESTRICT', 'NO ACTION')
+                """).ToListAsync();
+            Assert.Equal(2, Assert.Single(restrictiveForeignKeys));
+            await InsertIncome(incomeId, id, incomeCategory, 9999999999999999.99m, "USD", "card");
+            Assert.Equal(9999999999999999.99m, (await database.Incomes.AsNoTracking().SingleAsync()).Amount);
+            Assert.Equal(1062, (await Assert.ThrowsAsync<MySqlException>(() =>
+                InsertIncome(Guid.NewGuid(), id, incomeCategory, 1m, "USD", "card"))).Number);
+            foreach (var values in new[] { (0m, "USD", "card"), (1m, "usd", "card"), (1m, "USD", "CARD") })
+                Assert.Equal(3819, (await Assert.ThrowsAsync<MySqlException>(() =>
+                    InsertIncome(Guid.NewGuid(), id, incomeCategory, values.Item1, values.Item2, values.Item3))).Number);
+            Assert.Equal(1452, (await Assert.ThrowsAsync<MySqlException>(() =>
+                InsertIncome(Guid.NewGuid(), Guid.NewGuid(), incomeCategory, 1m, "USD", "card", Guid.NewGuid()))).Number);
+            Assert.Equal(1452, (await Assert.ThrowsAsync<MySqlException>(() =>
+                InsertIncome(Guid.NewGuid(), id, Guid.NewGuid(), 1m, "USD", "card", Guid.NewGuid()))).Number);
+            Assert.Equal(3819, (await Assert.ThrowsAsync<MySqlException>(() =>
+                database.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE Incomes SET DeletedAt = {created} WHERE Id = {incomeId}
+                    """))).Number);
+            await migrator.MigrateAsync("20261212073632_EnforceExpenseDeletionConsistency");
+            Assert.Equal("20261212204239_AddIncomes", Assert.Single(await database.Database.GetPendingMigrationsAsync()));
+            Assert.Equal(1146, (await Assert.ThrowsAsync<MySqlException>(() => database.Incomes.CountAsync())).Number);
+            Assert.Equal(expenseId, (await database.Expenses.AsNoTracking().SingleAsync()).Id);
+            Assert.Equal(id, (await database.Users.AsNoTracking().SingleAsync()).Id);
+            Assert.Equal(27, await database.FinancialCategories.CountAsync());
+            await migrator.MigrateAsync();
+            Assert.Empty(await database.Incomes.AsNoTracking().ToListAsync());
+
+            Task<int> InsertIncome(Guid recordId, Guid ownerId, Guid categoryId, decimal amount, string currency,
+                string method, Guid? submissionId = null) =>
+                database.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO Incomes (Id, UserId, ClientSubmissionId, SubmissionDigest, CategoryId,
+                        Amount, Currency, IncomeDate, PaymentMethod, CreatedAt, UpdatedAt)
+                    VALUES ({recordId}, {ownerId}, {submissionId ?? submission}, {new byte[32]}, {categoryId},
+                        {amount}, {currency}, {expenseDate}, {method}, {created}, {updated})
+                    """);
 
             Task<int> InsertExpense(Guid recordId, decimal amount, string currency, string method) =>
                 database.Database.ExecuteSqlInterpolatedAsync($"""

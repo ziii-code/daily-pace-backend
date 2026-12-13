@@ -7,6 +7,7 @@ using Pace.Api.Hosting;
 using Pace.Application.Accounts;
 using Pace.Application.Dashboard;
 using Pace.Application.Expenses;
+using Pace.Application.Incomes;
 using Pace.Domain.Preferences;
 using Pace.Domain.Entities;
 using Pace.Infrastructure;
@@ -74,15 +75,16 @@ builder.Services.AddOpenApi(options =>
         }
 
         if (requestType == typeof(CreateExpenseRequest) || requestType == typeof(UpdateExpenseRequest) ||
-            requestType == typeof(ExpenseResponse))
+            requestType == typeof(ExpenseResponse) || requestType == typeof(CreateIncomeRequest) ||
+            requestType == typeof(UpdateIncomeRequest) || requestType == typeof(IncomeResponse))
         {
-            if (requestType != typeof(ExpenseResponse))
+            if (requestType != typeof(ExpenseResponse) && requestType != typeof(IncomeResponse))
             {
                 schema.AdditionalPropertiesAllowed = false;
                 if (schema.Properties?.TryGetValue("amount", out var amount) == true && amount is OpenApiSchema amountSchema)
                 {
                     amountSchema.Minimum = "0.01";
-                    amountSchema.Maximum = Expense.MaxAmount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    amountSchema.Maximum = TransactionRules.MaxAmount.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     amountSchema.MultipleOf = 0.01m;
                 }
                 if (schema.Properties?.TryGetValue("description", out var description) == true && description is OpenApiSchema descriptionSchema)
@@ -91,7 +93,7 @@ builder.Services.AddOpenApi(options =>
                     notesSchema.Description = "Optional. Up to 500 characters after trimming.";
             }
             if (schema.Properties?.TryGetValue("paymentMethod", out var method) == true && method is OpenApiSchema methodSchema)
-                methodSchema.Enum = Expense.PaymentMethods.Select(value => (JsonNode)JsonValue.Create(value)!).ToList();
+                methodSchema.Enum = TransactionRules.PaymentMethods.Select(value => (JsonNode)JsonValue.Create(value)!).ToList();
             if (schema.Properties?.TryGetValue("currency", out var expenseCurrency) == true && expenseCurrency is OpenApiSchema currencySchema)
                 currencySchema.Enum = RegionalPreferences.SupportedCurrencies.Select(value => (JsonNode)JsonValue.Create(value)!).ToList();
         }

@@ -4,12 +4,11 @@ namespace Pace.Domain.Entities;
 
 public sealed class Expense
 {
-    public const decimal MaxAmount = 9_999_999_999_999_999.99m;
-    public const int DescriptionMaxLength = 200;
-    public const int NotesMaxLength = 500;
-    public static readonly DateOnly EarliestDate = new(1000, 1, 1);
-    public static IReadOnlyList<string> PaymentMethods { get; } =
-        Array.AsReadOnly(new[] { "cash", "card", "bank_transfer", "mobile_money", "other" });
+    public const decimal MaxAmount = TransactionRules.MaxAmount;
+    public const int DescriptionMaxLength = TransactionRules.DescriptionMaxLength;
+    public const int NotesMaxLength = TransactionRules.NotesMaxLength;
+    public static readonly DateOnly EarliestDate = TransactionRules.EarliestDate;
+    public static IReadOnlyList<string> PaymentMethods => TransactionRules.PaymentMethods;
 
     private Expense() { }
 
@@ -44,8 +43,7 @@ public sealed class Expense
     public DateTime UpdatedAt { get; private set; }
     public DateTime? DeletedAt { get; private set; }
 
-    public static bool IsValidAmount(decimal amount) =>
-        amount > 0 && amount <= MaxAmount && decimal.Round(amount, 2) == amount;
+    public static bool IsValidAmount(decimal amount) => TransactionRules.IsValidAmount(amount);
 
     public void Update(ExpenseDetails details, DateTime now)
     {
