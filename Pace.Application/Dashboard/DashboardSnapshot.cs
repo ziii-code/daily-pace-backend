@@ -7,7 +7,8 @@ public sealed record DashboardSnapshot(
     DateTimeOffset AsOf, DateOnly LocalDate, string Timezone, string SummaryCurrency,
     IReadOnlyList<DashboardDaySpending> DayTotals, bool OtherCurrenciesPresent,
     IReadOnlyList<DashboardExpense> RecentExpenses, IncomeSourceSummary? SelectedIncomeSource = null,
-    IReadOnlyList<AllowanceDay>? DailyAllowances = null);
+    IReadOnlyList<AllowanceDay>? DailyAllowances = null, DashboardStreak? Streak = null,
+    DashboardPaceScore? PaceScore = null);
 
 public sealed record DashboardDaySpending(DateOnly Date, decimal Amount);
 

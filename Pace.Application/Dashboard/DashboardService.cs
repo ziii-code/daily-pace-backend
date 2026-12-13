@@ -11,8 +11,8 @@ public sealed record DashboardSummaryResponse(
 
 public sealed record DashboardToday(string Spent, bool OtherCurrenciesPresent, string? DailyLimit,
     string? Remaining, DashboardPace? Pace);
-public sealed record DashboardPace(string Status, decimal UsedPercent, decimal TargetPercent);
-public sealed record DashboardStreak(int Days, DateOnly ThroughDate);
+public sealed record DashboardPace(string Status, decimal? UsedPercent, decimal TargetPercent);
+public sealed record DashboardStreak(int Days, DateOnly ThroughDate, int LongestDays = 0, bool TodayQualified = false);
 public sealed record DashboardPaceScore(int Value, int Max);
 public sealed record DashboardWeekDay(DateOnly Date, string Spent, string? DailyLimit);
 public sealed record DashboardRecentExpense(Guid Id, string Amount, string Currency, DateOnly ExpenseDate,
@@ -39,14 +39,14 @@ public sealed class DashboardService(ICurrentUser current, IDashboardSnapshotSto
 
         var allowance = snapshot.DailyAllowances?.LastOrDefault();
         var today = new DashboardToday(week[^1].Spent, snapshot.OtherCurrenciesPresent, allowance?.DailyLimit,
-            allowance?.Remaining, null);
+            allowance?.Remaining, FinancialProgress.Pace(allowance));
         var recent = snapshot.RecentExpenses.Select(expense => new DashboardRecentExpense(expense.Id,
             FormatMoney(expense.Amount), expense.Currency, expense.ExpenseDate,
             DateTime.SpecifyKind(expense.CreatedAt, DateTimeKind.Utc), expense.Description, expense.Category,
             expense.IncomeSourceId)).ToArray();
 
         return new(snapshot.AsOf.UtcDateTime, snapshot.LocalDate, snapshot.Timezone, snapshot.SummaryCurrency,
-            today, null, null, week, recent, snapshot.SelectedIncomeSource);
+            today, snapshot.Streak, snapshot.PaceScore, week, recent, snapshot.SelectedIncomeSource);
     }
 
     private static string FormatMoney(decimal value) => value.ToString("F2", CultureInfo.InvariantCulture);

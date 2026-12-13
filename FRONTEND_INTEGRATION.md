@@ -1,5 +1,7 @@
 # Daily Pace frontend integration
 
+For Batch 4 local review, see the [financial dashboard and notifications handoff](DAILY_PACE_BATCH_4_FE_HANDOFF.md). The sections below also describe historical rollout contracts.
+
 Use the [Railway remote-development API](https://daily-pace-backend-production.up.railway.app) for frontend integration. The deployed contract is available in [Swagger](https://daily-pace-backend-production.up.railway.app/swagger) and the [OpenAPI document](https://daily-pace-backend-production.up.railway.app/openapi/v1.json).
 
 Send `Authorization: Bearer <access-token>` with preference calls. The API uses the authenticated account and active session. Reload the full preferences after login with `GET /api/users/me/preferences`.

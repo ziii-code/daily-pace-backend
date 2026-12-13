@@ -12,7 +12,7 @@ public sealed class DashboardController(DashboardService dashboard) : Controller
 {
     [HttpGet("summary")]
     [EndpointSummary("Get a dashboard spending snapshot for the signed-in account")]
-    [EndpointDescription("Returns today and the previous six local dates in the saved currency, plus up to four recent expenses in their original currencies. Budget and pace metrics are unavailable. Successful responses use Cache-Control: private, no-store.")]
+    [EndpointDescription("Returns today and the previous six local dates in the summary currency, recent expenses in original currencies, and available allowance, tracking streak and Pace Score. Successful responses use Cache-Control: private, no-store.")]
     [ProducesResponseType<DashboardSummaryResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

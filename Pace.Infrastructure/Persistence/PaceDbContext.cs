@@ -23,6 +23,8 @@ public class PaceDbContext : DbContext
     public DbSet<Income> Incomes => Set<Income>();
     public DbSet<MonthlyBudget> MonthlyBudgets => Set<MonthlyBudget>();
     public DbSet<SpendingPlanRevision> SpendingPlanRevisions => Set<SpendingPlanRevision>();
+    public DbSet<NoSpendDay> NoSpendDays => Set<NoSpendDay>();
+    public DbSet<FinancialNotification> FinancialNotifications => Set<FinancialNotification>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

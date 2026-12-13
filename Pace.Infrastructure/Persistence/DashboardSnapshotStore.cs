@@ -30,7 +30,10 @@ internal sealed class DashboardSnapshotStore(PaceDbContext database, ISessionSto
         var timezone = preferences?.Timezone ?? RegionalPreferences.DefaultTimezone;
         var today = calendar.LocalDateAt(asOf, timezone);
         var start = today.AddDays(-6);
-        var plan = await plans.RangeAsync(userId, start, today, cancellationToken);
+        var scoreStart = today.AddDays(-28);
+        var previousMonth = AllowanceCalculator.MonthStart(today).AddMonths(-1);
+        var plan = await plans.RangeAsync(userId, previousMonth < scoreStart ? previousMonth : scoreStart, today,
+            cancellationToken);
         var todayAllowance = AllowanceCalculator.Calculate(plan, today, today, currency)[0];
         if (todayAllowance.DailyLimit is not null)
             currency = todayAllowance.Currency;
@@ -57,7 +60,13 @@ internal sealed class DashboardSnapshotStore(PaceDbContext database, ISessionSto
             .Take(4).ToListAsync(cancellationToken);
 
         var selected = incomeSourceId is { } id ? await sources.FindAsync(userId, id, cancellationToken) : null;
+        var tracked = await FinancialActivityStore.TrackedDatesAsync(database, userId, today, cancellationToken);
+        var createdAt = await database.Users.Where(row => row.Id == userId).Select(row => row.CreatedAt)
+            .SingleAsync(cancellationToken);
+        var accountDate = calendar.LocalDateAt(new DateTimeOffset(DateTime.SpecifyKind(createdAt, DateTimeKind.Utc)), timezone);
+        var streak = FinancialProgress.Streak(tracked, today);
+        var score = FinancialProgress.Score(plan, tracked, today, accountDate, currency);
         await transaction.CommitAsync(cancellationToken);
-        return new(asOf, today, timezone, currency, daily, otherCurrencies, recent, selected, allowances);
+        return new(asOf, today, timezone, currency, daily, otherCurrencies, recent, selected, allowances, streak, score);
     }
 }

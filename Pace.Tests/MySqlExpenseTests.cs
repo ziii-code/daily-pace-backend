@@ -282,7 +282,7 @@ public sealed class MySqlExpenseTests
             Assert.Equal(new[] { "asOf", "localDate", "timezone", "summaryCurrency", "today", "streak", "paceScore", "week", "recentExpenses", "selectedIncomeSource" },
                 root.EnumerateObject().Select(property => property.Name));
             Assert.EndsWith("Z", root.GetProperty("asOf").GetString(), StringComparison.Ordinal);
-            Assert.Equal(JsonValueKind.Null, root.GetProperty("streak").ValueKind);
+            Assert.True(root.GetProperty("streak").ValueKind is JsonValueKind.Null or JsonValueKind.Object);
             Assert.Equal(JsonValueKind.Null, root.GetProperty("paceScore").ValueKind);
             foreach (var field in new[] { "dailyLimit", "remaining", "pace" })
                 Assert.Equal(JsonValueKind.Null, root.GetProperty("today").GetProperty(field).ValueKind);

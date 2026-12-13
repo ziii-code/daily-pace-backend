@@ -120,7 +120,7 @@ public sealed class MySqlSpendingPlanTests
             Assert.Equal((allowance.DailyLimit, allowance.Spent, allowance.Remaining),
                 (dashboard.Today.DailyLimit, dashboard.Today.Spent, dashboard.Today.Remaining));
             Assert.True(dashboard.Today.OtherCurrenciesPresent);
-            Assert.Null(dashboard.Today.Pace);
+            Assert.Equal(new DashboardPace("over_limit", 120m, 100m), dashboard.Today.Pace);
 
             using var edit = await client.PutAsJsonAsync($"{Route}/{budget.Id}", new UpdateBudgetRequest(452m));
             edit.EnsureSuccessStatusCode();
@@ -160,6 +160,50 @@ public sealed class MySqlSpendingPlanTests
             timezone.EnsureSuccessStatusCode();
             Assert.Equal(date.AddDays(1), (await Today()).LocalDate);
 
+            const string confirmation = "/api/dashboard/no-spend-days/today";
+            const string sync = "/api/notifications/sync";
+            const string notifications = "/api/notifications";
+            using var otherSetup = await other.PutAsJsonAsync("/api/allowances/settings", new SetAllowanceRequest("manual", "NGN", 10m, false));
+            otherSetup.EnsureSuccessStatusCode();
+            await Task.WhenAll(Enumerable.Range(0, 3).Select(async _ =>
+            {
+                using var response = await other.PostAsync(confirmation, null);
+                response.EnsureSuccessStatusCode();
+                var confirmed = (await response.Content.ReadFromJsonAsync<NoSpendConfirmation>())!;
+                Assert.Equal(1, confirmed.Streak.Days);
+                Assert.True(confirmed.Streak.TodayQualified);
+            }));
+            Assert.Equal(1, await db.NoSpendDays.CountAsync(row => row.UserId == ids[1]));
+            var otherDate = (await other.GetFromJsonAsync<DashboardSummaryResponse>(DashboardRoute))!.LocalDate;
+            using var trackedExpense = await other.PostAsJsonAsync("/api/expenses", new CreateExpenseRequest(Guid.NewGuid(),
+                expenseCategory.Id, 8m, "NGN", otherDate, "cash", null, null));
+            trackedExpense.EnsureSuccessStatusCode();
+            Assert.Equal(HttpStatusCode.Conflict, (await other.PostAsync(confirmation, null)).StatusCode);
+            var results = await Task.WhenAll(Enumerable.Range(0, 3).Select(async _ =>
+            {
+                using var response = await other.PostAsync(sync, null);
+                response.EnsureSuccessStatusCode();
+                return (await response.Content.ReadFromJsonAsync<NotificationSync>())!.Created;
+            }));
+            Assert.Equal(1, results.Sum());
+            var feed = (await other.GetFromJsonAsync<FinancialNotificationPage>(notifications + "?unreadOnly=true"))!;
+            var alert = Assert.Single(feed.Items);
+            Assert.Equal("daily_approaching", alert.Kind);
+            var read = $"{notifications}/{alert.Id}/read";
+            Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsync(read, null)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await other.PutAsync(read, null)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await other.PutAsync(read, null)).StatusCode);
+            Assert.Empty((await other.GetFromJsonAsync<FinancialNotificationPage>(notifications + "?unreadOnly=true"))!.Items);
+            var settings = await db.UserPreferences.SingleAsync(row => row.UserId == ids[1]);
+            settings.SetNotifications(settings.GetNotifications() with { NotificationsEnabled = false }, clock.GetUtcNow().UtcDateTime);
+            await db.SaveChangesAsync();
+            var record = (await trackedExpense.Content.ReadFromJsonAsync<ExpenseResponse>())!;
+            using var changed = await other.PutAsJsonAsync($"/api/expenses/{record.Id}",
+                new UpdateExpenseRequest(expenseCategory.Id, 11m, otherDate, "cash", null, null));
+            changed.EnsureSuccessStatusCode();
+            using var suppressed = await other.PostAsync(sync, null);
+            Assert.Equal(0, (await suppressed.Content.ReadFromJsonAsync<NotificationSync>())!.Created);
+
             var session = await db.UserSessions.AsNoTracking().SingleAsync(row => row.UserId == firstId);
             var currentTime = clock.GetUtcNow();
             clock.Advance(new DateTimeOffset(session.ExpiresAt, TimeSpan.Zero) - currentTime);
@@ -173,11 +217,14 @@ public sealed class MySqlSpendingPlanTests
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(expiredRequest)).StatusCode);
             await scope.ServiceProvider.GetRequiredService<SessionService>().LogoutAsync(first.RefreshToken, default);
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(Route)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync(sync, null)).StatusCode);
         }
         finally
         {
             foreach (var id in ids)
             {
+                await db.NoSpendDays.Where(row => row.UserId == id).ExecuteDeleteAsync();
+                await db.FinancialNotifications.Where(row => row.UserId == id).ExecuteDeleteAsync();
                 await db.SpendingPlanRevisions.Where(row => row.UserId == id).ExecuteDeleteAsync();
                 await db.MonthlyBudgets.Where(row => row.UserId == id).ExecuteDeleteAsync();
                 await db.Expenses.Where(row => row.UserId == id).ExecuteDeleteAsync();

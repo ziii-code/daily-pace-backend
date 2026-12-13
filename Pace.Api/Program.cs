@@ -102,7 +102,7 @@ builder.Services.AddOpenApi(options =>
         if (requestType == typeof(DashboardPace) &&
             schema.Properties?.TryGetValue("status", out var paceStatus) == true && paceStatus is OpenApiSchema paceStatusSchema)
         {
-            paceStatusSchema.Enum = [JsonValue.Create("on_pace")!, JsonValue.Create("slightly_ahead")!, JsonValue.Create("over_pace")!];
+            paceStatusSchema.Enum = FinancialProgress.Statuses.Select(value => (JsonNode)JsonValue.Create(value)!).ToList();
         }
 
         if (requestType == typeof(CreateBudgetRequest) || requestType == typeof(UpdateBudgetRequest) ||

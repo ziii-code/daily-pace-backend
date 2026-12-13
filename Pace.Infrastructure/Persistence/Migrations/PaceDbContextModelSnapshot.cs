@@ -575,6 +575,54 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Pace.Domain.Entities.FinancialNotification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(6)
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("varchar(3)");
+
+                    b.Property<string>("EventKey")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("varchar(48)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<int?>("Milestone")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("PeriodDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime?>("ReadAt")
+                        .HasPrecision(6)
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "EventKey")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "CreatedAt", "Id");
+
+                    b.HasIndex("UserId", "ReadAt", "CreatedAt", "Id");
+
+                    b.ToTable("FinancialNotifications");
+                });
+
             modelBuilder.Entity("Pace.Domain.Entities.Income", b =>
                 {
                     b.Property<Guid>("Id")
@@ -710,6 +758,23 @@ namespace Pace.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_MonthlyBudgets_Month", "DAYOFMONTH(Month) = 1");
                         });
+                });
+
+            modelBuilder.Entity("Pace.Domain.Entities.NoSpendDay", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("ConfirmedAt")
+                        .HasPrecision(6)
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("UserId", "Date");
+
+                    b.ToTable("NoSpendDays");
                 });
 
             modelBuilder.Entity("Pace.Domain.Entities.PasswordResetAttempt", b =>
@@ -1139,6 +1204,15 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("Pace.Domain.Entities.FinancialNotification", b =>
+                {
+                    b.HasOne("Pace.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Pace.Domain.Entities.Income", b =>
                 {
                     b.HasOne("Pace.Domain.Entities.FinancialCategory", null)
@@ -1155,6 +1229,15 @@ namespace Pace.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Pace.Domain.Entities.MonthlyBudget", b =>
+                {
+                    b.HasOne("Pace.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Pace.Domain.Entities.NoSpendDay", b =>
                 {
                     b.HasOne("Pace.Domain.Entities.User", null)
                         .WithMany()
