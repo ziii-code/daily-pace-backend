@@ -86,9 +86,10 @@ public sealed class MySqlRegionalPreferencesMigrationTests
                 migration => Assert.Equal("20261212072105_AddExpenses", migration),
                 migration => Assert.Equal("20261212073632_EnforceExpenseDeletionConsistency", migration),
                 migration => Assert.Equal("20261212204239_AddIncomes", migration),
-                migration => Assert.Equal("20261213122622_AddIncomeSources", migration));
+                migration => Assert.Equal("20261213122622_AddIncomeSources", migration),
+                migration => Assert.Equal("20261213130946_AddSpendingPlans", migration));
             await migrator.MigrateAsync("20261212073632_EnforceExpenseDeletionConsistency");
-            Assert.Equal(new[] { "20261212204239_AddIncomes", "20261213122622_AddIncomeSources" },
+            Assert.Equal(new[] { "20261212204239_AddIncomes", "20261213122622_AddIncomeSources", "20261213130946_AddSpendingPlans" },
                 await database.Database.GetPendingMigrationsAsync());
             await migrator.MigrateAsync();
             Assert.Empty(await database.Database.GetPendingMigrationsAsync());
@@ -163,8 +164,39 @@ public sealed class MySqlRegionalPreferencesMigrationTests
                     UPDATE Expenses SET Currency = 'NGN' WHERE Id = {expenseId}
                     """))).Number);
             Assert.Equal(incomeId, (await database.Expenses.AsNoTracking().SingleAsync()).IncomeSourceId);
+            Assert.Empty(await database.MonthlyBudgets.AsNoTracking().ToListAsync());
+            Assert.Empty(await database.SpendingPlanRevisions.AsNoTracking().ToListAsync());
+            await using (var mysql = new MySqlConnection(connection.ConnectionString))
+            {
+                await mysql.OpenAsync();
+                await using var command = new MySqlCommand("SHOW CREATE TABLE MonthlyBudgets", mysql);
+                await using var reader = await command.ExecuteReaderAsync();
+                Assert.True(await reader.ReadAsync());
+                var ddl = reader.GetString(1);
+                Assert.Contains("`SubmissionAmount` decimal(18,2)", ddl, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("VIRTUAL", ddl, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("IX_MonthlyBudgets_UserId_Month_Currency_ActiveSlot", ddl);
+            }
+            var planMonth = new DateOnly(2026, 1, 1);
+            var budget = new MonthlyBudget(id, Guid.NewGuid(), planMonth, "USD", 100m, created);
+            database.MonthlyBudgets.Add(budget);
+            database.SpendingPlanRevisions.Add(SpendingPlanRevision.Budget(budget, planMonth, 100m, 0m));
+            await database.SaveChangesAsync();
+            Assert.Equal(1062, (await Assert.ThrowsAsync<MySqlException>(() =>
+                database.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO MonthlyBudgets (Id, UserId, ClientSubmissionId, Month, Currency, SubmissionAmount, CreatedAt, UpdatedAt)
+                    VALUES ({Guid.NewGuid()}, {id}, {Guid.NewGuid()}, {expenseDate}, 'USD', 50, {created}, {updated})
+                    """))).Number);
+            Assert.Equal(3819, (await Assert.ThrowsAsync<MySqlException>(() =>
+                database.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE SpendingPlanRevisions SET SpentAtChange = -1 WHERE BudgetId = {budget.Id}
+                    """))).Number);
+            await migrator.MigrateAsync("20261213122622_AddIncomeSources");
+            Assert.Equal("20261213130946_AddSpendingPlans", Assert.Single(await database.Database.GetPendingMigrationsAsync()));
+            Assert.Equal(1146, (await Assert.ThrowsAsync<MySqlException>(() => database.MonthlyBudgets.CountAsync())).Number);
+            Assert.Equal(incomeId, (await database.Expenses.AsNoTracking().SingleAsync()).IncomeSourceId);
             await migrator.MigrateAsync("20261212073632_EnforceExpenseDeletionConsistency");
-            Assert.Equal(new[] { "20261212204239_AddIncomes", "20261213122622_AddIncomeSources" },
+            Assert.Equal(new[] { "20261212204239_AddIncomes", "20261213122622_AddIncomeSources", "20261213130946_AddSpendingPlans" },
                 await database.Database.GetPendingMigrationsAsync());
             Assert.Equal(1146, (await Assert.ThrowsAsync<MySqlException>(() => database.Incomes.CountAsync())).Number);
             Assert.Equal(1L, Assert.Single(await database.Database.SqlQueryRaw<long>("SELECT COUNT(*) AS Value FROM Expenses").ToListAsync()));

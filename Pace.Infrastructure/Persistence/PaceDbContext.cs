@@ -21,6 +21,8 @@ public class PaceDbContext : DbContext
     public DbSet<FinancialCategory> FinancialCategories => Set<FinancialCategory>();
     public DbSet<Expense> Expenses => Set<Expense>();
     public DbSet<Income> Incomes => Set<Income>();
+    public DbSet<MonthlyBudget> MonthlyBudgets => Set<MonthlyBudget>();
+    public DbSet<SpendingPlanRevision> SpendingPlanRevisions => Set<SpendingPlanRevision>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

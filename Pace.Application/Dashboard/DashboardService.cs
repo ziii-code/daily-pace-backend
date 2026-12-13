@@ -30,13 +30,16 @@ public sealed class DashboardService(ICurrentUser current, IDashboardSnapshotSto
             return null;
 
         var totals = snapshot.DayTotals.ToDictionary(day => day.Date, day => day.Amount);
+        var limits = snapshot.DailyAllowances?.ToDictionary(day => day.LocalDate, day => day.DailyLimit);
         var week = Enumerable.Range(-6, 7).Select(offset =>
         {
             var date = snapshot.LocalDate.AddDays(offset);
-            return new DashboardWeekDay(date, FormatMoney(totals.GetValueOrDefault(date)), null);
+            return new DashboardWeekDay(date, FormatMoney(totals.GetValueOrDefault(date)), limits?.GetValueOrDefault(date));
         }).ToArray();
 
-        var today = new DashboardToday(week[^1].Spent, snapshot.OtherCurrenciesPresent, null, null, null);
+        var allowance = snapshot.DailyAllowances?.LastOrDefault();
+        var today = new DashboardToday(week[^1].Spent, snapshot.OtherCurrenciesPresent, allowance?.DailyLimit,
+            allowance?.Remaining, null);
         var recent = snapshot.RecentExpenses.Select(expense => new DashboardRecentExpense(expense.Id,
             FormatMoney(expense.Amount), expense.Currency, expense.ExpenseDate,
             DateTime.SpecifyKind(expense.CreatedAt, DateTimeKind.Utc), expense.Description, expense.Category,

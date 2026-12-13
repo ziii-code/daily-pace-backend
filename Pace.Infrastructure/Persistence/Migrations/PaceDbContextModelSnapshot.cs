@@ -655,6 +655,63 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Pace.Domain.Entities.MonthlyBudget", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int?>("ActiveSlot")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("int")
+                        .HasComputedColumnSql("CASE WHEN ArchivedOn IS NULL THEN 1 ELSE NULL END", false);
+
+                    b.Property<DateTime?>("ArchivedOn")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("ClientSubmissionId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(6)
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("varchar(3)");
+
+                    b.Property<DateTime>("Month")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("SubmissionAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasPrecision(6)
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "ClientSubmissionId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "Month", "Currency", "ActiveSlot")
+                        .IsUnique();
+
+                    b.ToTable("MonthlyBudgets", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MonthlyBudgets_Amount", "SubmissionAmount > 0");
+
+                            t.HasCheckConstraint("CK_MonthlyBudgets_Currency", "CAST(Currency AS BINARY) IN ('NGN', 'USD', 'GBP', 'EUR', 'GHS', 'CAD', 'ZAR')");
+
+                            t.HasCheckConstraint("CK_MonthlyBudgets_Month", "DAYOFMONTH(Month) = 1");
+                        });
+                });
+
             modelBuilder.Entity("Pace.Domain.Entities.PasswordResetAttempt", b =>
                 {
                     b.Property<Guid>("Id")
@@ -776,6 +833,59 @@ namespace Pace.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_RefreshTokens_Expiry", "`ExpiresAt` > `CreatedAt`");
 
                             t.HasCheckConstraint("CK_RefreshTokens_Rotation", "(`ConsumedAt` IS NULL) = (`ReplacedByTokenId` IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Pace.Domain.Entities.SpendingPlanRevision", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal?>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<Guid?>("BudgetId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("varchar(3)");
+
+                    b.Property<DateTime>("EffectiveOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Mode")
+                        .HasMaxLength(9)
+                        .HasColumnType("varchar(9)");
+
+                    b.Property<DateTime>("MonthAtChange")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("RolloverEnabled")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<decimal>("SpentAtChange")
+                        .HasPrecision(28, 2)
+                        .HasColumnType("decimal(28,2)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BudgetId", "UserId");
+
+                    b.HasIndex("UserId", "BudgetId", "EffectiveOn", "Id");
+
+                    b.ToTable("SpendingPlanRevisions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PlanRevisions_Currency", "Currency IS NULL OR CAST(Currency AS BINARY) IN ('NGN', 'USD', 'GBP', 'EUR', 'GHS', 'CAD', 'ZAR')");
+
+                            t.HasCheckConstraint("CK_PlanRevisions_Kind", "(BudgetId IS NOT NULL AND Mode IS NULL AND Currency IS NOT NULL AND Amount IS NOT NULL AND Amount > 0 AND RolloverEnabled = 0)\nOR (BudgetId IS NULL AND Mode IS NOT NULL AND (\n    (CAST(Mode AS BINARY) = 'none' AND Currency IS NULL AND Amount IS NULL AND RolloverEnabled = 0)\n    OR (CAST(Mode AS BINARY) = 'manual' AND Currency IS NOT NULL AND Amount IS NOT NULL AND Amount > 0)\n    OR (CAST(Mode AS BINARY) = 'automatic' AND Currency IS NOT NULL AND Amount IS NULL)))");
+
+                            t.HasCheckConstraint("CK_PlanRevisions_Spending", "SpentAtChange >= 0");
                         });
                 });
 
@@ -1044,6 +1154,15 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Pace.Domain.Entities.MonthlyBudget", b =>
+                {
+                    b.HasOne("Pace.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Pace.Domain.Entities.PasswordResetAttempt", b =>
                 {
                     b.HasOne("Pace.Domain.Entities.User", null)
@@ -1069,6 +1188,21 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .HasForeignKey("SessionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Pace.Domain.Entities.SpendingPlanRevision", b =>
+                {
+                    b.HasOne("Pace.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Pace.Domain.Entities.MonthlyBudget", null)
+                        .WithMany()
+                        .HasForeignKey("BudgetId", "UserId")
+                        .HasPrincipalKey("Id", "UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Pace.Domain.Entities.UserPreferences", b =>

@@ -1,6 +1,7 @@
 using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Pace.Application.Accounts;
+using Pace.Application.Budgets;
 using Pace.Application.Calendar;
 using Pace.Application.Dashboard;
 using Pace.Application.Finances;
@@ -9,7 +10,7 @@ using Pace.Domain.Preferences;
 namespace Pace.Infrastructure.Persistence;
 
 internal sealed class DashboardSnapshotStore(PaceDbContext database, ISessionStore sessions, UserCalendar calendar,
-    IIncomeSourceQueries sources)
+    IIncomeSourceQueries sources, ISpendingPlanStore plans)
     : IDashboardSnapshotStore
 {
     public async Task<DashboardSnapshot?> ReadAsync(Guid userId, Guid sessionId, DateTimeOffset asOf,
@@ -29,6 +30,11 @@ internal sealed class DashboardSnapshotStore(PaceDbContext database, ISessionSto
         var timezone = preferences?.Timezone ?? RegionalPreferences.DefaultTimezone;
         var today = calendar.LocalDateAt(asOf, timezone);
         var start = today.AddDays(-6);
+        var plan = await plans.RangeAsync(userId, start, today, cancellationToken);
+        var todayAllowance = AllowanceCalculator.Calculate(plan, today, today, currency)[0];
+        if (todayAllowance.DailyLimit is not null)
+            currency = todayAllowance.Currency;
+        var allowances = AllowanceCalculator.Calculate(plan, start, today, currency);
 
         var visible = database.Expenses.AsNoTracking()
             .Where(expense => expense.UserId == userId && expense.DeletedAt == null);
@@ -52,6 +58,6 @@ internal sealed class DashboardSnapshotStore(PaceDbContext database, ISessionSto
 
         var selected = incomeSourceId is { } id ? await sources.FindAsync(userId, id, cancellationToken) : null;
         await transaction.CommitAsync(cancellationToken);
-        return new(asOf, today, timezone, currency, daily, otherCurrencies, recent, selected);
+        return new(asOf, today, timezone, currency, daily, otherCurrencies, recent, selected, allowances);
     }
 }

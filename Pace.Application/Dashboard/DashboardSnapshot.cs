@@ -1,11 +1,13 @@
 using Pace.Application.Finances;
+using Pace.Application.Budgets;
 
 namespace Pace.Application.Dashboard;
 
 public sealed record DashboardSnapshot(
     DateTimeOffset AsOf, DateOnly LocalDate, string Timezone, string SummaryCurrency,
     IReadOnlyList<DashboardDaySpending> DayTotals, bool OtherCurrenciesPresent,
-    IReadOnlyList<DashboardExpense> RecentExpenses, IncomeSourceSummary? SelectedIncomeSource = null);
+    IReadOnlyList<DashboardExpense> RecentExpenses, IncomeSourceSummary? SelectedIncomeSource = null,
+    IReadOnlyList<AllowanceDay>? DailyAllowances = null);
 
 public sealed record DashboardDaySpending(DateOnly Date, decimal Amount);
 

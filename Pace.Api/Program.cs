@@ -5,6 +5,7 @@ using Pace.Api;
 using Pace.Api.Authentication;
 using Pace.Api.Hosting;
 using Pace.Application.Accounts;
+using Pace.Application.Budgets;
 using Pace.Application.Dashboard;
 using Pace.Application.Expenses;
 using Pace.Application.Incomes;
@@ -102,6 +103,24 @@ builder.Services.AddOpenApi(options =>
             schema.Properties?.TryGetValue("status", out var paceStatus) == true && paceStatus is OpenApiSchema paceStatusSchema)
         {
             paceStatusSchema.Enum = [JsonValue.Create("on_pace")!, JsonValue.Create("slightly_ahead")!, JsonValue.Create("over_pace")!];
+        }
+
+        if (requestType == typeof(CreateBudgetRequest) || requestType == typeof(UpdateBudgetRequest) ||
+            requestType == typeof(SetAllowanceRequest))
+        {
+            schema.AdditionalPropertiesAllowed = false;
+            if (schema.Properties?.TryGetValue("month", out var month) == true && month is OpenApiSchema monthSchema)
+                monthSchema.Pattern = "^[0-9]{4}-(0[1-9]|1[0-2])$";
+            if (schema.Properties?.TryGetValue("mode", out var mode) == true && mode is OpenApiSchema modeSchema)
+                modeSchema.Enum = [JsonValue.Create(SpendingPlanRevision.None)!, JsonValue.Create(SpendingPlanRevision.Manual)!,
+                    JsonValue.Create(SpendingPlanRevision.Automatic)!];
+            var amountField = requestType == typeof(SetAllowanceRequest) ? "dailyAmount" : "amount";
+            if (schema.Properties?.TryGetValue(amountField, out var amount) == true && amount is OpenApiSchema amountSchema)
+            {
+                amountSchema.Minimum = "0.01";
+                amountSchema.Maximum = TransactionRules.MaxAmount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                amountSchema.MultipleOf = 0.01m;
+            }
         }
 
         if ((requestType == typeof(UpdateCurrencyRequest) || requestType == typeof(FullPreferencesResponse)) &&

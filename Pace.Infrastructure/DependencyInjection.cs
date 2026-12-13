@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Pace.Application.Accounts;
+using Pace.Application.Budgets;
 using Pace.Application.Calendar;
 using Pace.Application.Dashboard;
 using Pace.Application.Expenses;
@@ -85,6 +86,8 @@ public static class DependencyInjection
         services.AddScoped<IIncomeSourceQueries, IncomeSourceQueries>();
         services.AddScoped<IFinancialQueries, FinancialQueries>();
         services.AddScoped<FinancialReadService>();
+        services.AddScoped<ISpendingPlanStore, SpendingPlanStore>();
+        services.AddScoped<SpendingPlanService>();
         services.AddSingleton<IPasswordHasher<string>, PasswordHasher<string>>();
         services.AddScoped<IRegistrationPasswordHasher, RegistrationPasswordHasher>();
         services.AddSingleton<ILoginPasswordVerifier, LoginPasswordVerifier>();
