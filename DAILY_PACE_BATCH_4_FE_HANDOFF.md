@@ -1,6 +1,10 @@
 # Daily Pace Batch 4 frontend handoff
 
-Batch 4 is available for local review. Railway continues to serve Batch 3 until deployment is approved.
+Batch 4 is live in Railway RemoteDevelopment. Backend commit `6e0bd61bac44e0793e74071b395ad9367577da3b` rolled out as deployment `8c5f4165-96fa-48f6-b89d-65e2658b74ce`.
+
+- [Live API](https://daily-pace-backend-production.up.railway.app)
+- [Live Swagger](https://daily-pace-backend-production.up.railway.app/swagger)
+- [Live OpenAPI](https://daily-pace-backend-production.up.railway.app/openapi/v1.json)
 
 - Local API: `https://localhost:7209`
 - Local Swagger: `https://localhost:7209/swagger`
@@ -22,24 +26,32 @@ All notification query parameters are optional. Page starts at 1, page size is 1
 
 ### Dashboard response and confirmation
 
-The following fragment shows the populated fields. The complete existing response still includes `asOf`, `localDate`, `timezone`, `summaryCurrency`, seven `week` entries, `recentExpenses` and nullable `selectedIncomeSource`. Money remains an exact two-decimal string in the applicable currency.
+The following fragments were captured from disposable accounts during live verification. The complete existing response still includes `asOf`, `localDate`, `timezone`, `summaryCurrency`, seven `week` entries, `recentExpenses` and nullable `selectedIncomeSource`. Money remains an exact two-decimal string in the applicable currency. Results below are from different requests.
 
 ```json
 {
   "today": {
-    "spent": "82.50",
+    "spent": "80.00",
     "otherCurrenciesPresent": false,
     "dailyLimit": "100.00",
-    "remaining": "17.50",
-    "pace": {"status":"approaching_limit","usedPercent":82.50,"targetPercent":100}
-  },
-  "streak": {"days":4,"throughDate":"2026-12-13","longestDays":8,"todayQualified":true},
-  "paceScore": {"value":75,"max":100}
+    "remaining": "20.00",
+    "pace": {"status":"approaching_limit","usedPercent":80,"targetPercent":100}
+  }
 }
 ```
 
 ```json
-{"date":"2026-12-13","streak":{"days":4,"throughDate":"2026-12-13","longestDays":8,"todayQualified":true}}
+{"date":"2026-12-13","streak":{"days":6,"throughDate":"2026-12-13","longestDays":6,"todayQualified":true}}
+```
+
+The zero-limit account and the tracking-only score produced these dashboard fragments, respectively.
+
+```json
+{"today":{"spent":"0.00","otherCurrenciesPresent":false,"dailyLimit":"0.00","remaining":"0.00","pace":{"status":"limit_reached","usedPercent":null,"targetPercent":100}}}
+```
+
+```json
+{"streak":{"days":5,"throughDate":"2026-12-12","longestDays":5,"todayQualified":false},"paceScore":{"value":71,"max":100}}
 ```
 
 - Pace uses the effective daily allowance including rollover and the allowance currency. Below 80% is `on_track`, 80% to below 100% is `approaching_limit`, exactly 100% is `limit_reached`, and above 100% is `over_limit`. Classification uses exact decimal comparisons before displayed percent rounding. A zero limit gives `limit_reached` with zero spend or `over_limit` with positive spend, with a null percentage in both cases. The entire pace object is null without a limit.
@@ -57,7 +69,7 @@ Use the most recent 28 completed local dates, starting no earlier than the accou
 | Daily adherence | 20 | Share of tracked dates with an applicable allowance whose matching-currency spending was at or below the limit. Omit if there were none. |
 | Monthly adherence | 10 | Share of currencies with a budget effective at the close of the previous local month whose month spending was within that currency's budget. Omit if there was no such budget or no tracking during that month. |
 
-Multiply each component by its weight, divide the sum by the sum of applicable weights, multiply by 100, and round to the nearest integer with midpoint away from zero. Expense corrections can change the result. Income size never enters the calculation.
+The exact formula is `roundAwayFromZero(100 × sum(weight × component) / sum(applicable weights))`. For the live tracking-only example, five eligible tracked dates and a five-day run across a seven-day account window give `roundAwayFromZero(100 × (55 × 5/7 + 15 × 5/7) / 70) = 71`. Expense corrections can change the result. Income size never enters the calculation.
 
 ### Notification payload and delivery
 
