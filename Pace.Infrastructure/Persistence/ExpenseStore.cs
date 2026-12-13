@@ -59,6 +59,11 @@ internal sealed class ExpenseStore(PaceDbContext database) : IExpenseStore
 
     public void Add(Expense expense) => database.Expenses.Add(expense);
 
+    public Task<bool> IsValidIncomeSourceAsync(Guid owner, Guid incomeId, string currency, DateOnly date,
+        CancellationToken token) => database.Incomes.AnyAsync(income =>
+            income.Id == incomeId && income.UserId == owner && income.DeletedAt == null &&
+            income.Currency == currency && income.IncomeDate <= date, token);
+
     public async Task SaveAsync(CancellationToken token)
     {
         try

@@ -102,6 +102,9 @@ namespace Pace.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("ExpenseDate")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("IncomeSourceId")
+                        .HasColumnType("char(36)");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
                         .HasColumnType("varchar(500)");
@@ -128,6 +131,10 @@ namespace Pace.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UserId", "ClientSubmissionId")
                         .IsUnique();
+
+                    b.HasIndex("IncomeSourceId", "UserId", "Currency");
+
+                    b.HasIndex("IncomeSourceId", "UserId", "DeletedAt", "ExpenseDate");
 
                     b.HasIndex("UserId", "DeletedAt", "ExpenseDate", "CreatedAt", "Id");
 
@@ -612,6 +619,10 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)");
 
+                    b.Property<string>("SourceName")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
                     b.Property<byte[]>("SubmissionDigest")
                         .IsRequired()
                         .HasColumnType("binary(32)");
@@ -1002,6 +1013,12 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Pace.Domain.Entities.Income", null)
+                        .WithMany()
+                        .HasForeignKey("IncomeSourceId", "UserId", "Currency")
+                        .HasPrincipalKey("Id", "UserId", "Currency")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Pace.Domain.Entities.FinancialCategory", b =>

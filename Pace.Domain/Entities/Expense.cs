@@ -39,6 +39,7 @@ public sealed class Expense
     public string PaymentMethod { get; private set; } = "";
     public string? Description { get; private set; }
     public string? Notes { get; private set; }
+    public Guid? IncomeSourceId { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
     public DateTime? DeletedAt { get; private set; }
@@ -52,7 +53,7 @@ public sealed class Expense
             details.Description?.Length > DescriptionMaxLength || details.Notes?.Length > NotesMaxLength)
             throw new ArgumentException("Invalid expense details.");
 
-        if (details == new ExpenseDetails(CategoryId, Amount, ExpenseDate, PaymentMethod, Description, Notes))
+        if (details == new ExpenseDetails(CategoryId, Amount, ExpenseDate, PaymentMethod, Description, Notes, IncomeSourceId))
             return;
 
         CategoryId = details.CategoryId;
@@ -61,6 +62,7 @@ public sealed class Expense
         PaymentMethod = details.PaymentMethod;
         Description = details.Description;
         Notes = details.Notes;
+        IncomeSourceId = details.IncomeSourceId;
         UpdatedAt = now;
     }
 
@@ -74,4 +76,4 @@ public sealed class Expense
 }
 
 public sealed record ExpenseDetails(Guid CategoryId, decimal Amount, DateOnly ExpenseDate, string PaymentMethod,
-    string? Description, string? Notes);
+    string? Description, string? Notes, Guid? IncomeSourceId = null);

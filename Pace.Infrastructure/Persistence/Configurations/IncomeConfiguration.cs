@@ -27,6 +27,7 @@ public sealed class IncomeConfiguration : IEntityTypeConfiguration<Income>
             .HasConversion(date => date.ToDateTime(TimeOnly.MinValue), value => DateOnly.FromDateTime(value));
         builder.Property(income => income.Description).HasMaxLength(TransactionRules.DescriptionMaxLength);
         builder.Property(income => income.Notes).HasMaxLength(TransactionRules.NotesMaxLength);
+        builder.Property(income => income.SourceName).HasMaxLength(100);
         builder.Property(income => income.CreatedAt).HasPrecision(6);
         builder.Property(income => income.UpdatedAt).HasPrecision(6);
         builder.Property(income => income.DeletedAt).HasPrecision(6);

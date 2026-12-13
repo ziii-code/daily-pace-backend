@@ -279,7 +279,7 @@ public sealed class MySqlExpenseTests
             Assert.True(response.Headers.CacheControl.NoStore);
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             var root = json.RootElement;
-            Assert.Equal(new[] { "asOf", "localDate", "timezone", "summaryCurrency", "today", "streak", "paceScore", "week", "recentExpenses" },
+            Assert.Equal(new[] { "asOf", "localDate", "timezone", "summaryCurrency", "today", "streak", "paceScore", "week", "recentExpenses", "selectedIncomeSource" },
                 root.EnumerateObject().Select(property => property.Name));
             Assert.EndsWith("Z", root.GetProperty("asOf").GetString(), StringComparison.Ordinal);
             Assert.Equal(JsonValueKind.Null, root.GetProperty("streak").ValueKind);
@@ -290,7 +290,7 @@ public sealed class MySqlExpenseTests
                 day => Assert.Equal(JsonValueKind.Null, day.GetProperty("dailyLimit").ValueKind));
             foreach (var expense in root.GetProperty("recentExpenses").EnumerateArray())
             {
-                Assert.Equal(7, expense.EnumerateObject().Count());
+                Assert.Equal(8, expense.EnumerateObject().Count());
                 Assert.EndsWith("Z", expense.GetProperty("createdAt").GetString(), StringComparison.Ordinal);
             }
             var summary = (await response.Content.ReadFromJsonAsync<DashboardSummaryResponse>())!;

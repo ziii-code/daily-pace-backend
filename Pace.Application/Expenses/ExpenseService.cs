@@ -34,14 +34,14 @@ public sealed class ExpenseService(ICurrentUser current, ISessionStore sessions,
     public async Task<ExpenseResult> CreateAsync(CreateExpenseRequest request, CancellationToken token)
     {
         var details = new ExpenseDetails(request.CategoryId, request.Amount, request.ExpenseDate,
-            request.PaymentMethod, Clean(request.Description), Clean(request.Notes));
+            request.PaymentMethod, Clean(request.Description), Clean(request.Notes), request.IncomeSourceId);
         // Explicit canonical representation stays stable across edits and process restarts.
         var digest = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new string?[]
         {
             request.Currency, details.CategoryId.ToString("D"), details.Amount.ToString("F2", CultureInfo.InvariantCulture),
             details.ExpenseDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), details.PaymentMethod,
             details.Description, details.Notes
-        }));
+        }.Concat(details.IncomeSourceId is { } source ? [source.ToString("D")] : Array.Empty<string>()).ToArray()));
 
         try
         {
@@ -56,6 +56,9 @@ public sealed class ExpenseService(ICurrentUser current, ISessionStore sessions,
                     return new(ExpenseStatus.InvalidCategory);
                 if (await IsFutureAsync(owner, details.ExpenseDate, now, token))
                     return new(ExpenseStatus.FutureDate);
+                if (details.IncomeSourceId is { } sourceId &&
+                    !await expenses.IsValidIncomeSourceAsync(owner, sourceId, request.Currency, details.ExpenseDate, token))
+                    return new(ExpenseStatus.InvalidIncomeSource);
 
                 var expense = new Expense(owner, request.ClientSubmissionId, digest, request.Currency, details, now.UtcDateTime);
                 expenses.Add(expense);
@@ -86,8 +89,13 @@ public sealed class ExpenseService(ICurrentUser current, ISessionStore sessions,
             if (request.ExpenseDate != expense.ExpenseDate && await IsFutureAsync(owner, request.ExpenseDate, now, token))
                 return new(ExpenseStatus.FutureDate);
 
+            var sourceId = request.HasIncomeSourceId ? request.IncomeSourceId : expense.IncomeSourceId;
+            if (sourceId is { } selected &&
+                !await expenses.IsValidIncomeSourceAsync(owner, selected, expense.Currency, request.ExpenseDate, token))
+                return new(ExpenseStatus.InvalidIncomeSource);
+
             expense.Update(new(request.CategoryId, request.Amount, request.ExpenseDate, request.PaymentMethod,
-                Clean(request.Description), Clean(request.Notes)), now.UtcDateTime);
+                Clean(request.Description), Clean(request.Notes), sourceId), now.UtcDateTime);
             await expenses.SaveAsync(token);
             return Success(expense, category);
         }, token);

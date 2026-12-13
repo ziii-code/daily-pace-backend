@@ -35,6 +35,11 @@ public sealed class ExpenseConfiguration : IEntityTypeConfiguration<Expense>
         builder.HasIndex(expense => new { expense.UserId, expense.DeletedAt, expense.ExpenseDate, expense.CreatedAt, expense.Id });
         builder.HasOne<User>().WithMany().HasForeignKey(expense => expense.UserId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<FinancialCategory>().WithMany().HasForeignKey(expense => expense.CategoryId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Income>().WithMany()
+            .HasForeignKey(expense => new { expense.IncomeSourceId, expense.UserId, expense.Currency })
+            .HasPrincipalKey(income => new { income.Id, income.UserId, income.Currency })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(expense => new { expense.IncomeSourceId, expense.UserId, expense.DeletedAt, expense.ExpenseDate });
     }
 
     private static string ExactValues(string column, IEnumerable<string> values) =>

@@ -34,14 +34,14 @@ public sealed class IncomeService(ICurrentUser current, ISessionStore sessions, 
     public async Task<IncomeResult> CreateAsync(CreateIncomeRequest request, CancellationToken token)
     {
         var details = new IncomeDetails(request.CategoryId, request.Amount, request.IncomeDate,
-            request.PaymentMethod, Clean(request.Description), Clean(request.Notes));
+            request.PaymentMethod, Clean(request.Description), Clean(request.Notes), Clean(request.SourceName));
         // Explicit canonical representation stays stable across edits and process restarts.
         var digest = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new string?[]
         {
             request.Currency, details.CategoryId.ToString("D"), details.Amount.ToString("F2", CultureInfo.InvariantCulture),
             details.IncomeDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), details.PaymentMethod,
             details.Description, details.Notes
-        }));
+        }.Concat(details.SourceName is { } source ? [source] : Array.Empty<string>()).ToArray()));
 
         try
         {
@@ -86,8 +86,13 @@ public sealed class IncomeService(ICurrentUser current, ISessionStore sessions, 
             if (request.IncomeDate != income.IncomeDate && await IsFutureAsync(owner, request.IncomeDate, now, token))
                 return new(IncomeStatus.FutureDate);
 
+            if (request.IncomeDate != income.IncomeDate &&
+                await incomes.HasActiveAllocationsAsync(owner, id, request.IncomeDate, token))
+                return new(IncomeStatus.ActiveAllocations);
+
             income.Update(new(request.CategoryId, request.Amount, request.IncomeDate, request.PaymentMethod,
-                Clean(request.Description), Clean(request.Notes)), now.UtcDateTime);
+                Clean(request.Description), Clean(request.Notes),
+                request.HasSourceName ? Clean(request.SourceName) : income.SourceName), now.UtcDateTime);
             await incomes.SaveAsync(token);
             return Success(income, category);
         }, token);
@@ -97,6 +102,9 @@ public sealed class IncomeService(ICurrentUser current, ISessionStore sessions, 
         var income = await incomes.FindAsync(owner, id, token);
         if (income is null)
             return new(IncomeStatus.Missing);
+
+        if (await incomes.HasActiveAllocationsAsync(owner, id, null, token))
+            return new(IncomeStatus.ActiveAllocations);
 
         income.Delete(now.UtcDateTime);
         return new(IncomeStatus.Success);

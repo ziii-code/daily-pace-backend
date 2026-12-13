@@ -98,6 +98,9 @@ public sealed class ExpensesController(ExpenseService expenses) : ControllerBase
             case ExpenseStatus.FutureDate:
                 ModelState.AddModelError("expenseDate", "Choose today or an earlier date in your time zone.");
                 return ValidationProblem(ModelState);
+            case ExpenseStatus.InvalidIncomeSource:
+                ModelState.AddModelError("incomeSourceId", "Choose an available income source in the same currency dated on or before the expense.");
+                return ValidationProblem(ModelState);
             case ExpenseStatus.Created:
                 return CreatedAtRoute(nameof(GetExpense), new { result.Expense!.Id }, result.Expense);
             case ExpenseStatus.Success:

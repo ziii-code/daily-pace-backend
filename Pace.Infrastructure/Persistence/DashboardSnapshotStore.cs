@@ -3,15 +3,17 @@ using Microsoft.EntityFrameworkCore;
 using Pace.Application.Accounts;
 using Pace.Application.Calendar;
 using Pace.Application.Dashboard;
+using Pace.Application.Finances;
 using Pace.Domain.Preferences;
 
 namespace Pace.Infrastructure.Persistence;
 
-internal sealed class DashboardSnapshotStore(PaceDbContext database, ISessionStore sessions, UserCalendar calendar)
+internal sealed class DashboardSnapshotStore(PaceDbContext database, ISessionStore sessions, UserCalendar calendar,
+    IIncomeSourceQueries sources)
     : IDashboardSnapshotStore
 {
     public async Task<DashboardSnapshot?> ReadAsync(Guid userId, Guid sessionId, DateTimeOffset asOf,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Guid? incomeSourceId = null)
     {
         // InnoDB uses the first consistent read for the snapshot. The session, preferences,
         // totals and recent expenses all read that same committed version.
@@ -44,10 +46,12 @@ internal sealed class DashboardSnapshotStore(PaceDbContext database, ISessionSto
                             orderby expense.ExpenseDate descending, expense.CreatedAt descending, expense.Id descending
                             select new DashboardExpense(expense.Id, expense.ExpenseDate, expense.CreatedAt, expense.Amount,
                                 expense.Currency, expense.Description,
-                                new DashboardCategory(category.Id, category.Name, category.Icon, category.Color, category.IsArchived)))
+                                new DashboardCategory(category.Id, category.Name, category.Icon, category.Color, category.IsArchived),
+                                expense.IncomeSourceId))
             .Take(4).ToListAsync(cancellationToken);
 
+        var selected = incomeSourceId is { } id ? await sources.FindAsync(userId, id, cancellationToken) : null;
         await transaction.CommitAsync(cancellationToken);
-        return new(asOf, today, timezone, currency, daily, otherCurrencies, recent);
+        return new(asOf, today, timezone, currency, daily, otherCurrencies, recent, selected);
     }
 }

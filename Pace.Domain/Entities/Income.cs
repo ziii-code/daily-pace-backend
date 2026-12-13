@@ -33,6 +33,7 @@ public sealed class Income
     public string PaymentMethod { get; private set; } = "";
     public string? Description { get; private set; }
     public string? Notes { get; private set; }
+    public string? SourceName { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
     public DateTime? DeletedAt { get; private set; }
@@ -44,7 +45,7 @@ public sealed class Income
             details.Description?.Length > TransactionRules.DescriptionMaxLength || details.Notes?.Length > TransactionRules.NotesMaxLength)
             throw new ArgumentException("Invalid income details.");
 
-        if (details == new IncomeDetails(CategoryId, Amount, IncomeDate, PaymentMethod, Description, Notes))
+        if (details == new IncomeDetails(CategoryId, Amount, IncomeDate, PaymentMethod, Description, Notes, SourceName))
             return;
 
         CategoryId = details.CategoryId;
@@ -53,6 +54,7 @@ public sealed class Income
         PaymentMethod = details.PaymentMethod;
         Description = details.Description;
         Notes = details.Notes;
+        SourceName = details.SourceName;
         UpdatedAt = now;
     }
 
@@ -66,4 +68,4 @@ public sealed class Income
 }
 
 public sealed record IncomeDetails(Guid CategoryId, decimal Amount, DateOnly IncomeDate, string PaymentMethod,
-    string? Description, string? Notes);
+    string? Description, string? Notes, string? SourceName = null);

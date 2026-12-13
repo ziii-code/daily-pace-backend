@@ -352,3 +352,89 @@ Validation errors return `400` with field-level ProblemDetails. Missing, invalid
 3. Follow the `Location` from the `201` response. Repeat the original POST for `200`, then change the amount with the same submission UUID and confirm `409`.
 4. Update the record, list with filters, and confirm the original currency remains. If using a custom category, archive it and confirm the existing record still shows the archived category.
 5. Delete the record and confirm that GET returns `404`, an original POST retry returns `409`, and a protected request without the token returns `401`.
+
+## Financial Management Batch 2
+
+These contracts are available in the Railway remote-development API. Each route requires `Authorization: Bearer <accessToken>` and an active session. [Live Swagger](https://daily-pace-backend-production.up.railway.app/swagger) · [OpenAPI](https://daily-pace-backend-production.up.railway.app/openapi/v1.json) · [Official Daily Pace Figma design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF)
+
+### Income sources and allocations
+
+- Income POST and PUT accept an optional `sourceName`, such as `"Daniel"`. The server trims it, treats blank values as null, and limits it to 100 characters. Omitting it on PUT keeps the stored value. Explicit null clears it.
+- Income responses include `sourceName` and `label`. The label uses `"<category> from <sourceName>"` when a payer is present, otherwise the description or category name.
+- Expense POST and PUT accept `incomeSourceId` as a UUID or null. Expense detail, history, and dashboard recent expenses return the same field. Omitting it on PUT keeps an existing allocation. Explicit null removes it. Allocation is optional. A selected source must be active, belong to the same account, use the same currency, and be dated on or before the expense.
+- Source balances use active allocated expenses. A tracked balance can be negative. Deleting a source with active allocations or moving its date after an allocated expense returns `409`. A soft-deleted expense no longer affects the balance.
+- Submission UUIDs still support identical retries by old clients. A non-null new field becomes part of the create payload comparison. Changing that original input returns `409`, even if the record was edited later.
+
+`GET /api/incomes/sources?currency=NGN&page=1&pageSize=20` lists active sources using `{items,page,pageSize,totalCount}`. Currency is optional. Page defaults to 1 and page size to 20, with a maximum of 100. Results sort by income date, creation time, and ID descending. `GET /api/incomes/{id}/summary` returns a single source. Missing, deleted, or foreign source IDs return `404`. Amounts are exact two-decimal strings.
+
+```json
+{
+  "incomeId": "b9c0466b-2ad7-4c19-a37b-a89ed1873204",
+  "label": "Gift from Daniel",
+  "sourceName": "Daniel",
+  "incomeAmount": "10000.00",
+  "allocatedSpent": "3500.00",
+  "remaining": "6500.00",
+  "currency": "NGN",
+  "incomeDate": "2026-12-12",
+  "expenseCount": 1
+}
+```
+
+`GET /api/dashboard/summary?incomeSourceId=<uuid>` adds `selectedIncomeSource` in that same shape. With no selection it is null, and an unavailable selection returns `404`. Source spending stays separate from `today.spent` and `week[].spent`. The original allowance and pace fields remain null.
+
+### Transactions
+
+`GET /api/transactions` returns `{items,page,pageSize,totalCount}`. Optional query parameters are `type` (`income` or `expense`), inclusive `from` and `to`, `categoryId`, `currency`, `paymentMethod`, `incomeSourceId`, `search`, `page`, and `pageSize`. Date format is `YYYY-MM-DD`. A source filter selects allocated expenses. Search matches description, notes, and payer name where available, with a limit of 100 trimmed characters. Page defaults to 1, and the default size of 20 can be increased to 100.
+
+```json
+{
+  "items": [{
+    "id": "7fd83229-62fb-4640-8ca0-18afa3d09f39",
+    "type": "expense",
+    "amount": 3500.00,
+    "currency": "NGN",
+    "transactionDate": "2026-12-12",
+    "paymentMethod": "cash",
+    "description": "Lunch",
+    "notes": null,
+    "category": {
+      "id": "c47e1000-62b7-47a1-8c14-000000000001",
+      "name": "Food & Dining",
+      "icon": "utensils",
+      "color": "#9A3412",
+      "isArchived": false
+    },
+    "incomeSourceId": "b9c0466b-2ad7-4c19-a37b-a89ed1873204",
+    "incomeSourceLabel": "Gift from Daniel",
+    "sourceName": null,
+    "createdAt": "2026-12-12T11:00:00Z",
+    "updatedAt": "2026-12-12T11:00:00Z"
+  }],
+  "page": 1,
+  "pageSize": 20,
+  "totalCount": 1
+}
+```
+
+Amounts are positive JSON numbers. Use `type` for the display sign and the pair `(type,id)` for identity and edit navigation. Income rows expose their optional `sourceName` and return null allocation fields. Results sort by date and creation time descending, type ascending, then ID descending. Archived categories remain visible on historical entries. Mutations still go through the income and expense APIs.
+
+### Insights
+
+All three endpoints take optional `from`, `to`, and `currency`. Each missing date bound defaults independently to the first day of the current local month or today. Missing currency uses the saved preference. Ranges are inclusive. Daily trends allow at most 366 days and 366 buckets. Monthly trends, summary, and category summary allow at most 731 days. Monthly trends return at most 25 buckets. Daily and monthly trends include zero-activity periods, ordered oldest first. Partial months are clipped to the requested bounds.
+
+- `GET /api/finances/summary` returns `{from,to,currency,timezone,totalIncome,totalExpenses,netRecordedAmount,incomeCount,expenseCount,otherCurrenciesPresent}`. Counts and totals use only the selected currency. The mixed-currency flag covers both transaction types across the requested dates. A negative net is valid.
+- `GET /api/finances/categories/summary` also accepts `type` (defaults to `expense`). It returns `{currency,type,total,items}`, with items `{categoryId,name,icon,color,isArchived,amount,percentage,transactionCount}` sorted by amount descending then category ID ascending. Percentages are numeric, rounded to two places away from zero. Rounded percentages can sum to a value other than 100. With no activity the total is `"0.00"` and items is empty.
+- `GET /api/finances/trends` also accepts `interval=day` or `month` (defaults to `day`). It returns `{from,to,currency,timezone,interval,items}`, with items `{periodStart,periodEnd,totalIncome,totalExpenses,netRecordedAmount}`.
+
+Analytics amounts are strings with exactly two fractional digits. For example, income `"10000.00"` and expenses `"3500.00"` yield net `"6500.00"`. Amounts and dates come from recorded transactions, so changing the display preferences never changes historical amounts or dates. These are tracked figures and do not represent a bank balance.
+
+### Frontend behavior and acceptance
+
+- **Dashboard:** Show the selected source's original amount, allocated spend, and tracked remainder separately from daily spending and future budget widgets. Keep the no-selection state until the user picks a source.
+- **Add income and expense:** Show an optional sender field for income. For expenses, the optional source selector should display currency and tracked remainder. Filter it by the expense currency and indicate if a selected source conflicts with the expense date. Keep unallocated spending available.
+- **Transactions and insights:** Keep filters and pagination usable on narrow screens. Make row edit controls and source selection accessible on mobile. Use textual totals alongside charts and retain category names when icons cannot be shown.
+- Refresh sources, transactions, dashboard, and insights after relevant creates, edits, deletes, allocation changes, and currency or timezone changes. Refresh when local dates roll over. Clear cached account data on logout or switch.
+- Distinguish loading, empty history, zero activity, no selected source, unavailable budget metrics, and retryable errors. Use existing session refresh for `401`. Respect `Retry-After` on `429` when supplied. Validation failures return `400` with problem details, absent or foreign resources return `404`, and write conflicts return `409`.
+
+In local Swagger, authorize with a verified test account. Create a source, allocate an expense above its amount, and confirm a negative remainder. Try removing the source with the expense still allocated, then unassign it using explicit null and retry. Confirm combined history ordering and both transaction edit routes. Change the summary currency and compare daily and monthly trends, including an empty period. Confirm the dashboard's daily totals stay independent of source selection.

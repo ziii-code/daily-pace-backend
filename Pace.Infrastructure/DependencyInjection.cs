@@ -8,6 +8,7 @@ using Pace.Application.Calendar;
 using Pace.Application.Dashboard;
 using Pace.Application.Expenses;
 using Pace.Application.Incomes;
+using Pace.Application.Finances;
 using Pace.Infrastructure.Email;
 using Pace.Infrastructure.Persistence;
 using Pace.Infrastructure.Security;
@@ -81,6 +82,9 @@ public static class DependencyInjection
         services.AddScoped<ExpenseService>();
         services.AddScoped<IIncomeStore, IncomeStore>();
         services.AddScoped<IncomeService>();
+        services.AddScoped<IIncomeSourceQueries, IncomeSourceQueries>();
+        services.AddScoped<IFinancialQueries, FinancialQueries>();
+        services.AddScoped<FinancialReadService>();
         services.AddSingleton<IPasswordHasher<string>, PasswordHasher<string>>();
         services.AddScoped<IRegistrationPasswordHasher, RegistrationPasswordHasher>();
         services.AddSingleton<ILoginPasswordVerifier, LoginPasswordVerifier>();

@@ -22,6 +22,7 @@ public sealed class IncomesController(IncomeService incomes) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<IncomeResponse>> Create(CreateIncomeRequest request, CancellationToken token)
     {
+        ValidateSourceName(request.SourceName);
         Validate(request.CategoryId, request.Amount, request.IncomeDate, request.PaymentMethod, request.Description, request.Notes);
         if (request.ClientSubmissionId == Guid.Empty)
             ModelState.AddModelError("clientSubmissionId", "Supply a non-empty submission UUID.");
@@ -72,8 +73,10 @@ public sealed class IncomesController(IncomeService incomes) : ControllerBase
     [ProducesResponseType<IncomeResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<IncomeResponse>> Update(Guid id, UpdateIncomeRequest request, CancellationToken token)
     {
+        ValidateSourceName(request.SourceName);
         Validate(request.CategoryId, request.Amount, request.IncomeDate, request.PaymentMethod, request.Description, request.Notes);
         return ModelState.IsValid ? Respond(await incomes.UpdateAsync(id, request, token)) : ValidationProblem(ModelState);
     }
@@ -82,6 +85,7 @@ public sealed class IncomesController(IncomeService incomes) : ControllerBase
     [EndpointSummary("Soft-delete a personal income record")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken token)
     {
         var result = await incomes.DeleteAsync(id, token);
@@ -108,9 +112,18 @@ public sealed class IncomesController(IncomeService incomes) : ControllerBase
                 return Problem(statusCode: 404, title: "Income record not found.");
             case IncomeStatus.Conflict:
                 return Problem(statusCode: 409, title: "This submission ID is already in use.");
+            case IncomeStatus.ActiveAllocations:
+                return Problem(statusCode: 409, title: "This change conflicts with active allocations.",
+                    detail: "Remove or reassign the affected expense allocations first.");
             default:
                 throw new InvalidOperationException("Unexpected income result.");
         }
+    }
+
+    private void ValidateSourceName(string? sourceName)
+    {
+        if (sourceName?.Trim().Length > 100)
+            ModelState.AddModelError("sourceName", "Use no more than 100 characters.");
     }
 
     private void Validate(Guid categoryId, decimal amount, DateOnly date, string? paymentMethod, string? description, string? notes)
