@@ -1,6 +1,8 @@
 # Daily Pace funded budgets frontend handoff
 
-These contracts apply to the local funded-budgets build. Use the web client’s same-origin `/api` route and send `X-CSRF-Token` on cookie-authenticated writes. Mobile continues to use `Authorization: Bearer <accessToken>`. [Web session handoff](DAILY_PACE_WEB_SESSION_FE_HANDOFF.md) · [Official Daily Pace designs](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF)
+Batch 5 is live on Railway. Backend commit `1e07f19f141807fa87e89c5cc307ae4c5ef98cce` rolled out as deployment `91fb237d-f580-4105-bcf8-4cd3d7870b1a`. [Railway API](https://daily-pace-backend-production.up.railway.app) · [OpenAPI](https://daily-pace-backend-production.up.railway.app/openapi/v1.json)
+
+Use the web client’s same-origin `/api` route and send `X-CSRF-Token` on cookie-authenticated writes. Mobile continues to use `Authorization: Bearer <accessToken>`. Cookie authentication passed directly against Railway. The deployed Vercel session path still returned HTML with HTTP 200 during verification. The same-origin rewrite and browser acceptance checks remain pending. [Web session handoff](DAILY_PACE_WEB_SESSION_FE_HANDOFF.md) · [Official Daily Pace designs](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF)
 
 ## Pick a funding source
 
@@ -112,3 +114,9 @@ The API serializes financial writes for the same account in MySQL, including req
 If another request deletes an expense before an edit gets the lock, the edit returns `404`. If a budget closes before a new charge gets the lock, the charge returns `400` and a budget revision returns `409`. A charge accepted before closure stays in the closed budget's history. The unused reservation is released once. A correction to source funds can conflict with a new commitment, and real expenses can still produce a negative balance. Refresh the dashboard, budget and source views after these outcomes.
 
 The isolated MySQL regression exercises these cases through two independently started API hosts and checks that dashboard reads during closure reconcile spending, recorded net, reserved funds and unallocated funds.
+
+## Live verification
+
+With `100.00` of opening funds, the live test raced a pending budget increase against a second budget allocation. The increase won and the competing allocation returned `409`. Two identical expense submissions returned the same expense ID. After editing that expense to `20.00`, the dashboard returned `80.00` recorded net, `70.00` reserved and `10.00` unallocated.
+
+Closing the budget returned `80.00` unallocated and `0.00` reserved. A new charge to the closed budget returned `400`. Deleting the test expense restored `100.00` remaining. The test also verified transaction history, account isolation, legacy budget creation, browser CSRF, and mobile JWT. Both disposable accounts and their fixtures were removed.
