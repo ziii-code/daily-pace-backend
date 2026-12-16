@@ -90,9 +90,10 @@ public sealed class MySqlRegionalPreferencesMigrationTests
                 migration => Assert.Equal("20261213130946_AddSpendingPlans", migration),
                 migration => Assert.Equal("20261213174523_AddFinancialActivity", migration),
                 migration => Assert.Equal("20261214225428_AddBrowserSessionCredential", migration),
-                migration => Assert.Equal("20261216135901_AddFundedBudgets", migration));
+                migration => Assert.Equal("20261216135901_AddFundedBudgets", migration),
+                migration => Assert.Equal("20261216154121_AddSavingsManagement", migration));
             await migrator.MigrateAsync("20261212073632_EnforceExpenseDeletionConsistency");
-            Assert.Equal(new[] { "20261212204239_AddIncomes", "20261213122622_AddIncomeSources", "20261213130946_AddSpendingPlans", "20261213174523_AddFinancialActivity", "20261214225428_AddBrowserSessionCredential", "20261216135901_AddFundedBudgets" },
+            Assert.Equal(new[] { "20261212204239_AddIncomes", "20261213122622_AddIncomeSources", "20261213130946_AddSpendingPlans", "20261213174523_AddFinancialActivity", "20261214225428_AddBrowserSessionCredential", "20261216135901_AddFundedBudgets", "20261216154121_AddSavingsManagement" },
                 await database.Database.GetPendingMigrationsAsync());
             await migrator.MigrateAsync("20261213174523_AddFinancialActivity");
             var existingSession = Guid.NewGuid();
@@ -227,17 +228,44 @@ public sealed class MySqlRegionalPreferencesMigrationTests
                     INSERT INTO FinancialNotifications (Id, UserId, Kind, EventKey, PeriodDate, CreatedAt)
                     VALUES ({Guid.NewGuid()}, {id}, 'daily_approaching', 'fixture', {expenseDate}, {created})
                     """))).Number);
+            await migrator.MigrateAsync("20261216135901_AddFundedBudgets");
+            Assert.Equal(1146, (await Assert.ThrowsAsync<MySqlException>(() => database.SavingsPlans.CountAsync())).Number);
+            await migrator.MigrateAsync();
+            var savingsPlan = new SavingsPlan(id, Guid.NewGuid(), new byte[32], SavingsPlan.TargetBased, "Fixture savings",
+                "USD", 100, null, null, planMonth, SavingsPlan.Monthly, 0, new TimeOnly(19, 0), created);
+            database.SavingsPlans.Add(savingsPlan);
+            database.SavingsContributions.Add(new(savingsPlan, Guid.NewGuid(), new byte[32], 15, planMonth, null, created));
+            await database.SaveChangesAsync();
+            Assert.Equal(3819, (await Assert.ThrowsAsync<MySqlException>(() =>
+                database.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE SavingsPlans SET TargetAmount = NULL WHERE Id = {savingsPlan.Id}
+                    """))).Number);
+            Assert.Equal(1452, (await Assert.ThrowsAsync<MySqlException>(() =>
+                database.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE SavingsContributions SET UserId = {Guid.NewGuid()} WHERE PlanId = {savingsPlan.Id}
+                    """))).Number);
+            var savingsRestrictions = await database.Database.SqlQueryRaw<int>("""
+                SELECT COUNT(*) AS Value FROM information_schema.REFERENTIAL_CONSTRAINTS
+                WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME IN ('SavingsPlans', 'SavingsContributions')
+                    AND DELETE_RULE IN ('RESTRICT', 'NO ACTION')
+                """).ToListAsync();
+            Assert.Equal(2, Assert.Single(savingsRestrictions));
+            await migrator.MigrateAsync("20261216135901_AddFundedBudgets");
+            Assert.Equal(incomeId, await database.Expenses.Select(row => row.IncomeSourceId).SingleAsync());
+            Assert.Equal(budget.Id, await database.MonthlyBudgets.Select(row => row.Id).SingleAsync());
+            await migrator.MigrateAsync();
+            Assert.Empty(await database.SavingsPlans.AsNoTracking().ToListAsync());
             await migrator.MigrateAsync("20261213130946_AddSpendingPlans");
             Assert.Equal(1146, (await Assert.ThrowsAsync<MySqlException>(() => database.NoSpendDays.CountAsync())).Number);
             Assert.Equal(1146, (await Assert.ThrowsAsync<MySqlException>(() => database.FinancialNotifications.CountAsync())).Number);
             Assert.Equal(budget.Id, await database.MonthlyBudgets.Select(row => row.Id).SingleAsync());
             await migrator.MigrateAsync("20261213122622_AddIncomeSources");
-            Assert.Equal(new[] { "20261213130946_AddSpendingPlans", "20261213174523_AddFinancialActivity", "20261214225428_AddBrowserSessionCredential", "20261216135901_AddFundedBudgets" },
+            Assert.Equal(new[] { "20261213130946_AddSpendingPlans", "20261213174523_AddFinancialActivity", "20261214225428_AddBrowserSessionCredential", "20261216135901_AddFundedBudgets", "20261216154121_AddSavingsManagement" },
                 await database.Database.GetPendingMigrationsAsync());
             Assert.Equal(1146, (await Assert.ThrowsAsync<MySqlException>(() => database.MonthlyBudgets.CountAsync())).Number);
             Assert.Equal(incomeId, await database.Expenses.Select(row => row.IncomeSourceId).SingleAsync());
             await migrator.MigrateAsync("20261212073632_EnforceExpenseDeletionConsistency");
-            Assert.Equal(new[] { "20261212204239_AddIncomes", "20261213122622_AddIncomeSources", "20261213130946_AddSpendingPlans", "20261213174523_AddFinancialActivity", "20261214225428_AddBrowserSessionCredential", "20261216135901_AddFundedBudgets" },
+            Assert.Equal(new[] { "20261212204239_AddIncomes", "20261213122622_AddIncomeSources", "20261213130946_AddSpendingPlans", "20261213174523_AddFinancialActivity", "20261214225428_AddBrowserSessionCredential", "20261216135901_AddFundedBudgets", "20261216154121_AddSavingsManagement" },
                 await database.Database.GetPendingMigrationsAsync());
             Assert.Equal(1146, (await Assert.ThrowsAsync<MySqlException>(() => database.Incomes.CountAsync())).Number);
             Assert.Equal(1L, Assert.Single(await database.Database.SqlQueryRaw<long>("SELECT COUNT(*) AS Value FROM Expenses").ToListAsync()));

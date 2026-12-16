@@ -1,5 +1,7 @@
 # Daily Pace frontend integration
 
+The local Batch 6 [Savings frontend handoff](DAILY_PACE_BATCH_6_FE_HANDOFF.md) documents the implemented plan, contribution, calendar, reminder metadata and dashboard contracts.
+
 Batch 5 is live on Railway. The [funded budgets frontend handoff](DAILY_PACE_FUNDED_BUDGETS_FE_HANDOFF.md) covers opening funds, reservations, expense funding, dashboard scope, and the live verification results.
 
 Batch 4 is live in Railway RemoteDevelopment. The [financial dashboard and notifications handoff](DAILY_PACE_BATCH_4_FE_HANDOFF.md) includes the deployed routes, captured response examples, exact Pace Score formula, and UI instructions. The sections below also describe historical rollout contracts.

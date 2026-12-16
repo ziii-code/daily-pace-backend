@@ -19,6 +19,13 @@ public sealed class UserCalendar(TimeProvider clock)
     public UtcCalendarRange LocalDay(DateOnly date, string timezone) =>
         Range(date, date.AddDays(1), Resolve(timezone));
 
+    public DateTimeOffset LocalTimeAt(DateOnly date, TimeOnly time, string timezone)
+    {
+        var local = new LocalDate(date.Year, date.Month, date.Day).At(new LocalTime(time.Hour, time.Minute));
+        var mapping = Resolve(timezone).MapLocal(local);
+        return (mapping.Count == 0 ? mapping.LateInterval.Start : mapping.First().ToInstant()).ToDateTimeOffset();
+    }
+
     public UtcCalendarRange LocalMonth(DateOnly date, string timezone)
     {
         var first = new DateOnly(date.Year, date.Month, 1);

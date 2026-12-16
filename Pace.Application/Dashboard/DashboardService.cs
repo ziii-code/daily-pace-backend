@@ -1,6 +1,7 @@
 using System.Globalization;
 using Pace.Application.Accounts;
 using Pace.Application.Finances;
+using Pace.Application.Savings;
 
 namespace Pace.Application.Dashboard;
 
@@ -8,7 +9,9 @@ public sealed record DashboardSummaryResponse(
     DateTime AsOf, DateOnly LocalDate, string Timezone, string SummaryCurrency, DashboardToday Today,
     DashboardStreak? Streak, DashboardPaceScore? PaceScore, IReadOnlyList<DashboardWeekDay> Week,
     IReadOnlyList<DashboardRecentExpense> RecentExpenses, IncomeSourceSummary? SelectedIncomeSource,
-    Pace.Application.Budgets.BudgetResponse? ActiveBudget = null, RecordedFundsSummary? FundsSummary = null);
+    Pace.Application.Budgets.BudgetResponse? ActiveBudget = null, RecordedFundsSummary? FundsSummary = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    SavingsOverview? Savings = null);
 
 public sealed record DashboardToday(string Spent, bool OtherCurrenciesPresent, string? DailyLimit,
     string? Remaining, DashboardPace? Pace, string? IncomeReceived = null, string? BudgetSpent = null,
@@ -57,7 +60,7 @@ public sealed class DashboardService(ICurrentUser current, IDashboardSnapshotSto
 
         return new(snapshot.AsOf.UtcDateTime, snapshot.LocalDate, snapshot.Timezone, snapshot.SummaryCurrency,
             today, snapshot.Streak, snapshot.PaceScore, week, recent, snapshot.SelectedIncomeSource,
-            snapshot.ActiveBudget, snapshot.FundsSummary);
+            snapshot.ActiveBudget, snapshot.FundsSummary, snapshot.Savings);
     }
 
     private static string FormatMoney(decimal value) => value.ToString("F2", CultureInfo.InvariantCulture);

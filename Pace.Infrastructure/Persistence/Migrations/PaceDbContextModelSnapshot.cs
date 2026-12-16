@@ -982,6 +982,142 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Pace.Domain.Entities.SavingsContribution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("char(36)");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<Guid>("ClientSubmissionId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("ContributionDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(6)
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<Guid>("PlanId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<byte[]>("SubmissionDigest")
+                        .IsRequired()
+                        .HasColumnType("binary(32)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "ClientSubmissionId")
+                        .IsUnique();
+
+                    b.HasIndex("PlanId", "UserId", "ContributionDate", "CreatedAt", "Id");
+
+                    b.ToTable("SavingsContributions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SavingsContributions_Amount", "Amount > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Pace.Domain.Entities.SavingsPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("ClientSubmissionId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime?>("CompletedOn")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(6)
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("varchar(3)");
+
+                    b.Property<decimal?>("ExpectedContributionAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Frequency")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("varchar(8)");
+
+                    b.Property<decimal>("InitialSavedAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<TimeSpan>("ReminderTime")
+                        .HasColumnType("time");
+
+                    b.Property<DateTime>("StartDate")
+                        .HasColumnType("date");
+
+                    b.Property<byte[]>("SubmissionDigest")
+                        .IsRequired()
+                        .HasColumnType("binary(32)");
+
+                    b.Property<decimal?>("TargetAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("TargetDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("varchar(12)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "ClientSubmissionId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "Currency");
+
+                    b.HasIndex("UserId", "CreatedAt", "Id");
+
+                    b.ToTable("SavingsPlans", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SavingsPlans_Currency", "CAST(Currency AS BINARY) IN ('NGN', 'USD', 'GBP', 'EUR', 'GHS', 'CAD', 'ZAR')");
+
+                            t.HasCheckConstraint("CK_SavingsPlans_Dates", "(TargetDate IS NULL OR TargetDate >= StartDate) AND (CompletedOn IS NULL OR (CompletedOn >= StartDate AND TargetAmount IS NOT NULL))");
+
+                            t.HasCheckConstraint("CK_SavingsPlans_Frequency", "CAST(Frequency AS BINARY) IN ('daily', 'weekly', 'monthly', 'flexible')");
+
+                            t.HasCheckConstraint("CK_SavingsPlans_Money", "InitialSavedAmount >= 0 AND (TargetAmount IS NULL OR TargetAmount > 0) AND (ExpectedContributionAmount IS NULL OR ExpectedContributionAmount > 0)");
+
+                            t.HasCheckConstraint("CK_SavingsPlans_Name", "CHAR_LENGTH(TRIM(Name)) > 0");
+
+                            t.HasCheckConstraint("CK_SavingsPlans_Reminder", "TIME_TO_SEC(ReminderTime) BETWEEN 0 AND 86340 AND MOD(TIME_TO_SEC(ReminderTime), 60) = 0");
+
+                            t.HasCheckConstraint("CK_SavingsPlans_Type", "CAST(Type AS BINARY) IN ('target_based', 'general') AND (Type = 'general' OR TargetAmount IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Pace.Domain.Entities.SpendingPlanRevision", b =>
                 {
                     b.Property<long>("Id")
@@ -1390,6 +1526,25 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("SessionId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Pace.Domain.Entities.SavingsContribution", b =>
+                {
+                    b.HasOne("Pace.Domain.Entities.SavingsPlan", null)
+                        .WithMany()
+                        .HasForeignKey("PlanId", "UserId")
+                        .HasPrincipalKey("Id", "UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Pace.Domain.Entities.SavingsPlan", b =>
+                {
+                    b.HasOne("Pace.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

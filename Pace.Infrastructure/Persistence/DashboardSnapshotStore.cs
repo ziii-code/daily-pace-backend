@@ -5,12 +5,14 @@ using Pace.Application.Budgets;
 using Pace.Application.Calendar;
 using Pace.Application.Dashboard;
 using Pace.Application.Finances;
+using Pace.Application.Savings;
 using Pace.Domain.Preferences;
 
 namespace Pace.Infrastructure.Persistence;
 
 internal sealed class DashboardSnapshotStore(PaceDbContext database, ISessionStore sessions, UserCalendar calendar,
-    IIncomeSourceQueries sources, ISpendingPlanStore plans, IFundingStore funding, SpendingPlanService budgets)
+    IIncomeSourceQueries sources, ISpendingPlanStore plans, IFundingStore funding, SpendingPlanService budgets,
+    ISavingsStore savings)
     : IDashboardSnapshotStore
 {
     public async Task<DashboardSnapshot?> ReadAsync(Guid userId, Guid sessionId, DateTimeOffset asOf,
@@ -102,8 +104,10 @@ internal sealed class DashboardSnapshotStore(PaceDbContext database, ISessionSto
             FinancialAmounts.Format(expenseTotal), FinancialAmounts.Format(opening + incomeTotal - expenseTotal),
             FinancialAmounts.Format(sourceRemaining), FinancialAmounts.Format(reserved),
             FinancialAmounts.Format(sourceRemaining - reserved), FinancialAmounts.Format(unassigned), opening + incomeTotal > 0);
+        var overview = await savings.SummaryAsync(userId, currency, today, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new(asOf, today, timezone, currency, daily, otherCurrencies, recentExpenses, selected, allowances, streak,
-            score, incomeToday, budgetToday, budgetResponse, funds);
+            score, incomeToday, budgetToday, budgetResponse, funds,
+            overview.PlanCount > 0 || overview.OtherCurrenciesPresent ? overview : null);
     }
 }
