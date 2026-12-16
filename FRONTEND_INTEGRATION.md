@@ -1,6 +1,6 @@
 # Daily Pace frontend integration
 
-The local Batch 6 [Savings frontend handoff](DAILY_PACE_BATCH_6_FE_HANDOFF.md) documents the implemented plan, contribution, calendar, reminder metadata and dashboard contracts.
+Batch 6 Savings is live in Railway RemoteDevelopment. The [Savings frontend handoff](DAILY_PACE_BATCH_6_FE_HANDOFF.md) documents all eight Savings operations, dashboard integration, live results and the outstanding Vercel routing requirement.
 
 Batch 5 is live on Railway. The [funded budgets frontend handoff](DAILY_PACE_FUNDED_BUDGETS_FE_HANDOFF.md) covers opening funds, reservations, expense funding, dashboard scope, and the live verification results.
 

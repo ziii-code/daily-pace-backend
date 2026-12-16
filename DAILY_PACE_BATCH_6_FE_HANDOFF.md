@@ -1,8 +1,14 @@
 # Daily Pace Batch 6 frontend handoff
 
-Savings is available in the local Batch 6 build. It records money a user saved elsewhere. Savings amounts do not enter the financial ledger, budgets, recorded funds, streak, or Pace Score. [Savings screen design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF?node-id=2-950) · [Shared Daily Pace design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF)
+Savings is live in Railway RemoteDevelopment. It records money a user saved elsewhere. Savings amounts do not enter the financial ledger, budgets, recorded funds, streak, or Pace Score. [Live API](https://daily-pace-backend-production.up.railway.app) · [Swagger](https://daily-pace-backend-production.up.railway.app/swagger) · [OpenAPI](https://daily-pace-backend-production.up.railway.app/openapi/v1.json) · [Savings screen design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF?node-id=2-950) · [Shared Daily Pace design](https://www.figma.com/design/d1ZgoaP7apLKQQfkyayiOF)
 
 The Savings frame was inaccessible during local verification. Visual comparison on mobile and desktop is pending.
+
+## Live verification
+
+Railway deployed implementation commit `7587d3f44bee583002de5a0f2aa8f272529a0c93` in deployment `f6b2dc71-3556-4a48-8823-e44009f62eea`. All eight Savings operations passed authenticated smoke tests, including account isolation and concurrent submission retries. A disposable target reached `34.00` after an accepted late contribution and was marked completed late. The calendar returned `missed`, `partial`, and `missed` for the tested periods. The same fixture retained `85.00` in tracked net funds and `45.00` in its funded budget after recording savings. Disposable records were removed.
+
+The Railway API passed browser-session and bearer-token checks. The Vercel `/api/web-session` URL still serves HTML. Configure the same-origin `/api/*` rewrite and verify session restoration from the actual frontend before enabling browser Savings. Reminder metadata is live. Scheduled and push delivery remain pending.
 
 ## Authentication and routes
 
