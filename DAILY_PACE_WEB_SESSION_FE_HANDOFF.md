@@ -1,6 +1,8 @@
 # Daily Pace browser-session handoff
 
-The backend contract below is ready for local integration. Railway and Vercel have not been changed. The browser and mobile clients use separate credentials and share the same server-side account eligibility, expiry, and revocation rules.
+The backend contract is live on Railway. Backend commit `4511b5a00cbd6776721d24788b3591b55fbc3228` rolled out as deployment `7a9dbfae-d43c-40cd-a749-345df8549748`. Railway passed authenticated cookie, CSRF, restoration, logout, and mobile JWT checks. The browser and mobile clients use separate credentials and share the same server-side account eligibility, expiry, and revocation rules. [Railway API](https://daily-pace-backend-production.up.railway.app) · [OpenAPI](https://daily-pace-backend-production.up.railway.app/openapi/v1.json)
+
+The frontend still needs the same-origin API rewrite and web-session client wiring. During rollout verification, the Vercel session URL returned HTML with HTTP 200. An anonymous request through the completed rewrite should return the API's HTTP 401. Browser acceptance checks through Vercel are pending.
 
 ## Browser API
 
