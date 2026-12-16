@@ -6,6 +6,7 @@ namespace Pace.Api.Hosting;
 /// <summary>Opt-in transport boundary for Railway edge TLS and its private encrypted network.</summary>
 public sealed class RailwayIngress : IDisposable
 {
+    private static readonly object TransportKey = new();
     private readonly string publicHost;
     private readonly SlidingWindowRateLimiter requestBudget = new(new()
     {
@@ -62,6 +63,7 @@ public sealed class RailwayIngress : IDisposable
             var host = context.Request.Host.Host;
             if (string.Equals(host, ingress.publicHost, StringComparison.OrdinalIgnoreCase))
             {
+                context.Items[TransportKey] = true;
                 context.Response.Headers.StrictTransportSecurity = "max-age=2592000";
             }
             else if (!string.Equals(host, "healthcheck.railway.app", StringComparison.OrdinalIgnoreCase) ||
@@ -74,6 +76,8 @@ public sealed class RailwayIngress : IDisposable
             await next(context);
         });
     }
+
+    internal static bool HasEdgeTransport(HttpContext context) => context.Items.ContainsKey(TransportKey);
 
     public static void UseRailwayRequestBudget(WebApplication app)
     {

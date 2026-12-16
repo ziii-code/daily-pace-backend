@@ -21,6 +21,8 @@ public sealed class UserSessionConfiguration : IEntityTypeConfiguration<UserSess
         builder.Property(session => session.RevokedAt).HasPrecision(6);
         builder.Property(session => session.RevocationReason).HasMaxLength(32);
         builder.HasIndex(session => session.ExpiresAt);
+        builder.Property(session => session.BrowserCredentialHash).HasColumnType("binary(32)");
+        builder.HasIndex(session => session.BrowserCredentialHash).IsUnique();
         builder.HasOne<User>().WithMany().HasForeignKey(session => session.UserId).OnDelete(DeleteBehavior.Cascade);
     }
 }

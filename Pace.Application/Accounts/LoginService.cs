@@ -47,7 +47,15 @@ public interface ICurrentUser
 
 public sealed class LoginService(ILoginStore users, ILoginPasswordVerifier passwords, SessionService sessions)
 {
-    public async Task<TokenResponse?> LoginAsync(string normalizedEmail, string password, CancellationToken cancellationToken)
+    public Task<TokenResponse?> LoginAsync(string normalizedEmail, string password, CancellationToken cancellationToken) =>
+        LoginAsync(normalizedEmail, password, sessions.StartAsync, cancellationToken);
+
+    public Task<BrowserSessionIssue?> LoginBrowserAsync(string normalizedEmail, string password,
+        CancellationToken cancellationToken) =>
+        LoginAsync(normalizedEmail, password, sessions.StartBrowserAsync, cancellationToken);
+
+    private async Task<T?> LoginAsync<T>(string normalizedEmail, string password,
+        Func<Guid, string, string?, CancellationToken, Task<T?>> start, CancellationToken cancellationToken) where T : class
     {
         var user = await users.FindAsync(normalizedEmail, cancellationToken);
         var valid = passwords.Verify(user, password, out var upgradedHash);
@@ -56,7 +64,7 @@ public sealed class LoginService(ILoginStore users, ILoginPasswordVerifier passw
             return null;
         }
 
-        var session = await sessions.StartAsync(user.Id, user.PasswordHash, upgradedHash, cancellationToken);
+        var session = await start(user.Id, user.PasswordHash, upgradedHash, cancellationToken);
         if (session is not null)
         {
             return session;
@@ -71,6 +79,6 @@ public sealed class LoginService(ILoginStore users, ILoginPasswordVerifier passw
             return null;
         }
 
-        return await sessions.StartAsync(current.Id, current.PasswordHash, upgradedHash, cancellationToken);
+        return await start(current.Id, current.PasswordHash, upgradedHash, cancellationToken);
     }
 }

@@ -39,13 +39,38 @@ public sealed class SessionService(ISessionStore store, IRefreshTokenSecrets sec
     IAccessTokenService accessTokens, TimeProvider clock)
 {
     public Task<TokenResponse?> StartAsync(Guid userId, string verifiedHash, string? upgradedHash,
-        CancellationToken cancellationToken) =>
-        store.WithAccountLockAsync<TokenResponse>(userId, user =>
+        CancellationToken cancellationToken) => StartAsync(userId, verifiedHash, upgradedHash, (user, now) =>
+        {
+            var session = new UserSession(user.Id, now);
+            store.Add(session);
+            var response = Issue(session, now, out var token);
+            store.Add(token);
+            return response;
+        }, cancellationToken);
+
+    public Task<BrowserSessionIssue?> StartBrowserAsync(Guid userId, string verifiedHash, string? upgradedHash,
+        CancellationToken cancellationToken) => StartAsync(userId, verifiedHash, upgradedHash, (user, now) =>
+        {
+            var credential = BrowserSessionSecrets.Create();
+            // Match the stored DATETIME(6) so login and restore report the same expiry.
+            now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+            var session = new UserSession(user.Id, now, BrowserSessionSecrets.Digest(credential));
+            store.Add(session);
+            var profile = new AccountProfile(user.Id, user.FirstName, user.LastName, user.Nickname,
+                user.Nickname ?? user.FirstName, user.Email, user.IsEmailVerified,
+                user.ProfilePictureId is null ? null : AccountProfile.PictureUrl);
+            return new BrowserSessionIssue(credential, new(profile, BrowserSessionSecrets.Csrf(credential),
+                new DateTimeOffset(session.ExpiresAt, TimeSpan.Zero)));
+        }, cancellationToken);
+
+    private Task<T?> StartAsync<T>(Guid userId, string verifiedHash, string? upgradedHash,
+        Func<User, DateTime, T> create, CancellationToken cancellationToken) where T : class =>
+        store.WithAccountLockAsync<T>(userId, user =>
         {
             if (!user.IsActive || !user.IsEmailVerified ||
                 !string.Equals(user.PasswordHash, verifiedHash, StringComparison.Ordinal))
             {
-                return Task.FromResult<TokenResponse?>(null);
+                return Task.FromResult<T?>(null);
             }
 
             var now = clock.GetUtcNow().UtcDateTime;
@@ -53,11 +78,7 @@ public sealed class SessionService(ISessionStore store, IRefreshTokenSecrets sec
             {
                 user.ChangePasswordHash(upgradedHash, now);
             }
-            var session = new UserSession(user.Id, now);
-            store.Add(session);
-            var response = Issue(session, now, out var token);
-            store.Add(token);
-            return Task.FromResult<TokenResponse?>(response);
+            return Task.FromResult<T?>(create(user, now));
         }, cancellationToken);
 
     public async Task<TokenResponse?> RefreshAsync(string value, CancellationToken cancellationToken)
@@ -130,6 +151,14 @@ public sealed class SessionService(ISessionStore store, IRefreshTokenSecrets sec
         store.WithAccountLockAsync<object>(userId, async _ =>
         {
             await store.RevokeAsync(userId, null, clock.GetUtcNow().UtcDateTime, "logout-all", cancellationToken);
+            return null;
+        }, cancellationToken);
+
+    public Task LogoutBrowserAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken) =>
+        store.WithAccountLockAsync<object>(userId, async _ =>
+        {
+            await store.RevokeAsync(userId, sessionId, clock.GetUtcNow().UtcDateTime, "logout-browser",
+                cancellationToken);
             return null;
         }, cancellationToken);
 

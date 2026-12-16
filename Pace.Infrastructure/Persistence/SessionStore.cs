@@ -5,7 +5,7 @@ using Pace.Domain.Entities;
 
 namespace Pace.Infrastructure.Persistence;
 
-internal sealed class SessionStore(PaceDbContext db) : ISessionStore
+internal sealed class SessionStore(PaceDbContext db) : ISessionStore, IBrowserSessionStore
 {
     public Task<Guid?> FindOwnerAsync(byte[] digest, CancellationToken cancellationToken) =>
         (from token in db.RefreshTokens
@@ -70,13 +70,21 @@ internal sealed class SessionStore(PaceDbContext db) : ISessionStore
             """, cancellationToken);
     }
 
+    private IQueryable<BrowserSessionIdentity> EligibleSessions(IQueryable<UserSession> sessions, DateTime now) =>
+        from session in sessions
+         join user in db.Users on session.UserId equals user.Id
+         where session.RevokedAt == null &&
+             session.ExpiresAt > now && user.IsActive && user.IsEmailVerified
+         select new BrowserSessionIdentity(session.Id, new AccountProfile(user.Id, user.FirstName, user.LastName, user.Nickname,
+             user.Nickname ?? user.FirstName, user.Email, user.IsEmailVerified,
+             user.ProfilePictureId == null ? null : AccountProfile.PictureUrl), session.ExpiresAt);
+
     public Task<AccountProfile?> FindEligibleProfileAsync(Guid userId, Guid sessionId, DateTime now,
         CancellationToken cancellationToken) =>
-        (from session in db.UserSessions
-         join user in db.Users on session.UserId equals user.Id
-         where session.Id == sessionId && user.Id == userId && session.RevokedAt == null &&
-             session.ExpiresAt > now && user.IsActive && user.IsEmailVerified
-         select new AccountProfile(user.Id, user.FirstName, user.LastName, user.Nickname,
-             user.Nickname ?? user.FirstName, user.Email, user.IsEmailVerified,
-             user.ProfilePictureId == null ? null : AccountProfile.PictureUrl)).SingleOrDefaultAsync(cancellationToken);
+        EligibleSessions(db.UserSessions.Where(session => session.Id == sessionId && session.UserId == userId), now)
+            .Select(row => row.Profile).SingleOrDefaultAsync(cancellationToken);
+
+    public Task<BrowserSessionIdentity?> FindAsync(byte[] digest, DateTime now, CancellationToken cancellationToken) =>
+        EligibleSessions(db.UserSessions.Where(session => session.BrowserCredentialHash == digest), now)
+            .SingleOrDefaultAsync(cancellationToken);
 }

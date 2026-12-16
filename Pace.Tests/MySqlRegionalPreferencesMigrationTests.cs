@@ -88,10 +88,31 @@ public sealed class MySqlRegionalPreferencesMigrationTests
                 migration => Assert.Equal("20261212204239_AddIncomes", migration),
                 migration => Assert.Equal("20261213122622_AddIncomeSources", migration),
                 migration => Assert.Equal("20261213130946_AddSpendingPlans", migration),
-                migration => Assert.Equal("20261213174523_AddFinancialActivity", migration));
+                migration => Assert.Equal("20261213174523_AddFinancialActivity", migration),
+                migration => Assert.Equal("20261214225428_AddBrowserSessionCredential", migration));
             await migrator.MigrateAsync("20261212073632_EnforceExpenseDeletionConsistency");
-            Assert.Equal(new[] { "20261212204239_AddIncomes", "20261213122622_AddIncomeSources", "20261213130946_AddSpendingPlans", "20261213174523_AddFinancialActivity" },
+            Assert.Equal(new[] { "20261212204239_AddIncomes", "20261213122622_AddIncomeSources", "20261213130946_AddSpendingPlans", "20261213174523_AddFinancialActivity", "20261214225428_AddBrowserSessionCredential" },
                 await database.Database.GetPendingMigrationsAsync());
+            await migrator.MigrateAsync("20261213174523_AddFinancialActivity");
+            var existingSession = Guid.NewGuid();
+            var expiry = created.AddDays(30);
+            await database.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO UserSessions (Id, UserId, CreatedAt, ExpiresAt, LastActivityAt)
+                VALUES ({existingSession}, {id}, {created}, {expiry}, {created})
+                """);
+            await migrator.MigrateAsync();
+            Assert.Null((await database.UserSessions.AsNoTracking().SingleAsync(row => row.Id == existingSession)).BrowserCredentialHash);
+            var browserDigest = new byte[32];
+            database.UserSessions.Add(new(id, created, browserDigest));
+            await database.SaveChangesAsync();
+            Assert.Equal(1062, (await Assert.ThrowsAsync<MySqlException>(() => database.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO UserSessions (Id, UserId, CreatedAt, ExpiresAt, LastActivityAt, BrowserCredentialHash)
+                VALUES ({Guid.NewGuid()}, {id}, {created}, {expiry}, {created}, {browserDigest})
+                """))).Number);
+            await migrator.MigrateAsync("20261213174523_AddFinancialActivity");
+            Assert.Equal(1L, Assert.Single(await database.Database.SqlQuery<long>($"""
+                SELECT COUNT(*) AS Value FROM UserSessions WHERE Id = {existingSession}
+                """).ToListAsync()));
             await migrator.MigrateAsync();
             Assert.Empty(await database.Database.GetPendingMigrationsAsync());
             Assert.Empty(await database.Expenses.AsNoTracking().ToListAsync());
@@ -210,12 +231,12 @@ public sealed class MySqlRegionalPreferencesMigrationTests
             Assert.Equal(1146, (await Assert.ThrowsAsync<MySqlException>(() => database.FinancialNotifications.CountAsync())).Number);
             Assert.Equal(budget.Id, (await database.MonthlyBudgets.AsNoTracking().SingleAsync()).Id);
             await migrator.MigrateAsync("20261213122622_AddIncomeSources");
-            Assert.Equal(new[] { "20261213130946_AddSpendingPlans", "20261213174523_AddFinancialActivity" },
+            Assert.Equal(new[] { "20261213130946_AddSpendingPlans", "20261213174523_AddFinancialActivity", "20261214225428_AddBrowserSessionCredential" },
                 await database.Database.GetPendingMigrationsAsync());
             Assert.Equal(1146, (await Assert.ThrowsAsync<MySqlException>(() => database.MonthlyBudgets.CountAsync())).Number);
             Assert.Equal(incomeId, (await database.Expenses.AsNoTracking().SingleAsync()).IncomeSourceId);
             await migrator.MigrateAsync("20261212073632_EnforceExpenseDeletionConsistency");
-            Assert.Equal(new[] { "20261212204239_AddIncomes", "20261213122622_AddIncomeSources", "20261213130946_AddSpendingPlans", "20261213174523_AddFinancialActivity" },
+            Assert.Equal(new[] { "20261212204239_AddIncomes", "20261213122622_AddIncomeSources", "20261213130946_AddSpendingPlans", "20261213174523_AddFinancialActivity", "20261214225428_AddBrowserSessionCredential" },
                 await database.Database.GetPendingMigrationsAsync());
             Assert.Equal(1146, (await Assert.ThrowsAsync<MySqlException>(() => database.Incomes.CountAsync())).Number);
             Assert.Equal(1L, Assert.Single(await database.Database.SqlQueryRaw<long>("SELECT COUNT(*) AS Value FROM Expenses").ToListAsync()));

@@ -146,6 +146,20 @@ builder.Services.AddOpenApi(options =>
             Scheme = "bearer",
             BearerFormat = "JWT"
         };
+        document.Components.SecuritySchemes["BrowserSession"] = new OpenApiSecurityScheme
+        {
+            Type = SecuritySchemeType.ApiKey,
+            In = ParameterLocation.Cookie,
+            Name = BrowserSessionAuthentication.CookieName,
+            Description = "Issued by POST /api/web-session. Browser requests use the same-origin HTTPS route."
+        };
+        document.Components.SecuritySchemes["BrowserCsrf"] = new OpenApiSecurityScheme
+        {
+            Type = SecuritySchemeType.ApiKey,
+            In = ParameterLocation.Header,
+            Name = BrowserSessionAuthentication.CsrfHeader,
+            Description = "Session-bound token from browser login or restore. Required for authenticated browser writes."
+        };
         return Task.CompletedTask;
     });
     options.AddOperationTransformer((operation, context, _) =>
@@ -161,12 +175,26 @@ builder.Services.AddOpenApi(options =>
             };
         }
 
-        if (!context.Description.ActionDescriptor.EndpointMetadata.OfType<IAllowAnonymous>().Any())
+        var browserRoute = context.Description.RelativePath == "api/web-session";
+        var isDelete = context.Description.HttpMethod == "DELETE";
+        if (browserRoute && context.Description.HttpMethod is "GET" or "DELETE" ||
+            !context.Description.ActionDescriptor.EndpointMetadata.OfType<IAllowAnonymous>().Any())
         {
-            operation.Security = [new OpenApiSecurityRequirement
+            var browser = new OpenApiSecurityRequirement
             {
-                [new OpenApiSecuritySchemeReference("Bearer", context.Document)] = []
-            }];
+                [new OpenApiSecuritySchemeReference("BrowserSession", context.Document)] = []
+            };
+            if (context.Description.HttpMethod is not ("GET" or "HEAD" or "OPTIONS"))
+                browser[new OpenApiSecuritySchemeReference("BrowserCsrf", context.Document)] = [];
+
+            operation.Security = [browser];
+            if (!browserRoute)
+                operation.Security.Insert(0, new OpenApiSecurityRequirement
+                {
+                    [new OpenApiSecuritySchemeReference("Bearer", context.Document)] = []
+                });
+            else if (isDelete)
+                operation.Security.Add(new OpenApiSecurityRequirement());
         }
         return Task.CompletedTask;
     });

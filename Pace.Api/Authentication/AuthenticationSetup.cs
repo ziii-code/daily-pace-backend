@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Pace.Application.Accounts;
@@ -21,7 +22,19 @@ public static class AuthenticationSetup
         services.AddScoped<UserPreferencesService>();
         services.AddScoped<CurrentUser>();
         services.AddScoped<ICurrentUser>(provider => provider.GetRequiredService<CurrentUser>());
-        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+        services.AddAuthentication("PaceAuthentication")
+            .AddPolicyScheme("PaceAuthentication", "Daily Pace authentication", options =>
+            {
+                options.ForwardDefaultSelector = context =>
+                    !context.Request.Headers.ContainsKey("Authorization") &&
+                    (context.Request.Path.Equals("/api/web-session", StringComparison.OrdinalIgnoreCase) ||
+                     context.Request.Path.StartsWithSegments("/api") &&
+                     context.Request.Cookies.ContainsKey(BrowserSessionAuthentication.CookieName))
+                        ? BrowserSessionAuthentication.SchemeName
+                        : JwtBearerDefaults.AuthenticationScheme;
+            })
+            .AddScheme<AuthenticationSchemeOptions, BrowserSessionAuthentication>(BrowserSessionAuthentication.SchemeName, _ => { })
+            .AddJwtBearer(options =>
         {
             options.MapInboundClaims = false;
             options.SaveToken = false;
@@ -60,10 +73,11 @@ public static class AuthenticationSetup
         current.SessionId = sessionId;
     }
 
-    private sealed class CurrentUser : ICurrentUser
+    public sealed class CurrentUser : ICurrentUser
     {
         public Guid? UserId => Profile?.Id;
         public Guid? SessionId { get; set; }
         public AccountProfile? Profile { get; set; }
+        public BrowserSessionResponse? BrowserSession { get; set; }
     }
 }

@@ -1129,6 +1129,9 @@ namespace Pace.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("char(36)");
 
+                    b.Property<byte[]>("BrowserCredentialHash")
+                        .HasColumnType("binary(32)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasPrecision(6)
                         .HasColumnType("datetime(6)");
@@ -1153,6 +1156,9 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .HasColumnType("char(36)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BrowserCredentialHash")
+                        .IsUnique();
 
                     b.HasIndex("ExpiresAt");
 

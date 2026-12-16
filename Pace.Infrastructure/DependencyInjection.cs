@@ -93,7 +93,9 @@ public static class DependencyInjection
         services.AddScoped<IRegistrationPasswordHasher, RegistrationPasswordHasher>();
         services.AddSingleton<ILoginPasswordVerifier, LoginPasswordVerifier>();
         services.AddScoped<ILoginStore, LoginStore>();
-        services.AddScoped<ISessionStore, SessionStore>();
+        services.AddScoped<SessionStore>();
+        services.AddScoped<ISessionStore>(provider => provider.GetRequiredService<SessionStore>());
+        services.AddScoped<IBrowserSessionStore>(provider => provider.GetRequiredService<SessionStore>());
         services.AddSingleton<IRefreshTokenSecrets, RefreshTokenSecrets>();
         return services.AddDbContext<PaceDbContext>(options => options.UseMySQL(connectionString));
     }
