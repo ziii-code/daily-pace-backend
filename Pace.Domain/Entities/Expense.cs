@@ -40,6 +40,8 @@ public sealed class Expense
     public string? Description { get; private set; }
     public string? Notes { get; private set; }
     public Guid? IncomeSourceId { get; private set; }
+    public Guid? OpeningFundsId { get; private set; }
+    public Guid? BudgetId { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
     public DateTime? DeletedAt { get; private set; }
@@ -50,10 +52,12 @@ public sealed class Expense
     {
         if (DeletedAt.HasValue || !IsValidAmount(details.Amount) || details.CategoryId == Guid.Empty ||
             details.ExpenseDate < EarliestDate || !PaymentMethods.Contains(details.PaymentMethod, StringComparer.Ordinal) ||
-            details.Description?.Length > DescriptionMaxLength || details.Notes?.Length > NotesMaxLength)
+            details.Description?.Length > DescriptionMaxLength || details.Notes?.Length > NotesMaxLength ||
+            new[] { details.IncomeSourceId, details.OpeningFundsId, details.BudgetId }.Count(id => id.HasValue) > 1)
             throw new ArgumentException("Invalid expense details.");
 
-        if (details == new ExpenseDetails(CategoryId, Amount, ExpenseDate, PaymentMethod, Description, Notes, IncomeSourceId))
+        if (details == new ExpenseDetails(CategoryId, Amount, ExpenseDate, PaymentMethod, Description, Notes,
+                IncomeSourceId, OpeningFundsId, BudgetId))
             return;
 
         CategoryId = details.CategoryId;
@@ -63,6 +67,8 @@ public sealed class Expense
         Description = details.Description;
         Notes = details.Notes;
         IncomeSourceId = details.IncomeSourceId;
+        OpeningFundsId = details.OpeningFundsId;
+        BudgetId = details.BudgetId;
         UpdatedAt = now;
     }
 
@@ -76,4 +82,4 @@ public sealed class Expense
 }
 
 public sealed record ExpenseDetails(Guid CategoryId, decimal Amount, DateOnly ExpenseDate, string PaymentMethod,
-    string? Description, string? Notes, Guid? IncomeSourceId = null);
+    string? Description, string? Notes, Guid? IncomeSourceId = null, Guid? OpeningFundsId = null, Guid? BudgetId = null);

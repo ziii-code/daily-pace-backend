@@ -22,6 +22,7 @@ public class PaceDbContext : DbContext
     public DbSet<Expense> Expenses => Set<Expense>();
     public DbSet<Income> Incomes => Set<Income>();
     public DbSet<MonthlyBudget> MonthlyBudgets => Set<MonthlyBudget>();
+    public DbSet<OpeningFunds> OpeningFunds => Set<OpeningFunds>();
     public DbSet<SpendingPlanRevision> SpendingPlanRevisions => Set<SpendingPlanRevision>();
     public DbSet<NoSpendDay> NoSpendDays => Set<NoSpendDay>();
     public DbSet<FinancialNotification> FinancialNotifications => Set<FinancialNotification>();

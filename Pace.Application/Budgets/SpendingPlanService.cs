@@ -8,7 +8,7 @@ using Pace.Domain.Preferences;
 namespace Pace.Application.Budgets;
 
 public sealed class SpendingPlanService(ICurrentUser current, ISessionStore sessions, ISpendingPlanStore store,
-    UserCalendar calendar, TimeProvider clock)
+    UserCalendar calendar, TimeProvider clock, IFundingStore funding)
 {
     public const int MaxHistoryDays = 93;
 
@@ -25,8 +25,10 @@ public sealed class SpendingPlanService(ICurrentUser current, ISessionStore sess
             var spent = await store.SpendingAsync(owner, page.Items.Select(row => row.Month).Distinct().ToArray(), token);
             var totals = spent.GroupBy(row => (AllowanceCalculator.MonthStart(row.Date), row.Currency))
                 .ToDictionary(group => group.Key, group => group.Sum(row => row.Amount));
-            var items = page.Items.Select(row => BudgetOutput(row, revisions, today,
-                totals.GetValueOrDefault((row.Month, row.Currency)))).ToArray();
+            var items = new List<BudgetResponse>(page.Items.Count);
+            foreach (var row in page.Items)
+                items.Add(await DescribeBudgetAsync(row, revisions, today,
+                    totals.GetValueOrDefault((row.Month, row.Currency)), token));
             return new PlanResult<BudgetPage>(PlanStatus.Ok, new(items, query.Page, query.PageSize, page.Count));
         }, token);
 
@@ -44,7 +46,8 @@ public sealed class SpendingPlanService(ICurrentUser current, ISessionStore sess
             if (prior is not null)
             {
                 return prior.ArchivedOn is not null ||
-                    (prior.Month, prior.Currency, prior.SubmissionAmount) != (month, request.Currency, request.Amount)
+                    (prior.Month, prior.Currency, prior.SubmissionAmount, prior.Name, FundingRules.SourceOf(prior)) !=
+                    (month, request.Currency, request.Amount, request.Name, request.FundingSource)
                     ? new(PlanStatus.Conflict) : await BudgetResultAsync(prior, today, PlanStatus.Ok, token);
             }
 
@@ -65,8 +68,17 @@ public sealed class SpendingPlanService(ICurrentUser current, ISessionStore sess
                     return new(PlanStatus.InvalidMonth);
             }
 
-            var budget = new MonthlyBudget(owner, request.ClientSubmissionId, month, request.Currency, request.Amount, now);
-            var spent = await MonthSpentAsync(owner, month, request.Currency, token);
+            if (request.FundingSource is { } source)
+            {
+                var position = await funding.PositionAsync(owner, source, today, token);
+                if (position is null || position.Archived || position.Currency != request.Currency ||
+                    position.EffectiveOn > effective || request.Amount > position.Unallocated)
+                    return new(PlanStatus.FundingUnavailable);
+            }
+            var budget = new MonthlyBudget(owner, request.ClientSubmissionId, month, request.Currency, request.Amount, now,
+                request.Name, request.FundingSource is { Kind: "income" } income ? income.Id : null,
+                request.FundingSource is { Kind: "openingFunds" } opening ? opening.Id : null);
+            var spent = budget.IsFunded ? 0 : await MonthSpentAsync(owner, month, request.Currency, token);
             store.Add(budget);
             store.Add(SpendingPlanRevision.Budget(budget, effective, request.Amount, spent));
             await store.SaveAsync(token);
@@ -93,6 +105,16 @@ public sealed class SpendingPlanService(ICurrentUser current, ISessionStore sess
             if (AllowanceCalculator.Latest(revisions, effective)?.Amount != amount)
             {
                 var spent = await MonthSpentAsync(owner, budget.Month, budget.Currency, token);
+                if (FundingRules.SourceOf(budget) is { } source)
+                {
+                    spent = await funding.BudgetSpentAsync(owner, budget.Id, today, token);
+                    var currentReservation = FundingRules.Reservation(budget, revisions, today, spent);
+                    var replacement = FundingRules.Reservation(budget, revisions, today, spent, amount);
+                    var position = await funding.PositionAsync(owner, source, today, token);
+                    if (position is null || position.Archived || (replacement > currentReservation &&
+                        replacement - currentReservation > position.Unallocated))
+                        return new(PlanStatus.FundingUnavailable);
+                }
                 store.Add(SpendingPlanRevision.Budget(budget, effective, amount, spent));
                 budget.Touch(now);
                 await store.SaveAsync(token);
@@ -134,15 +156,16 @@ public sealed class SpendingPlanService(ICurrentUser current, ISessionStore sess
             var effective = last is null ? today : today.AddDays(1);
             if (last?.EffectiveOn > effective)
                 effective = last.EffectiveOn;
+            var spent = 0m;
             if (request.Mode == SpendingPlanRevision.Automatic)
             {
                 var data = await store.RangeAsync(owner, effective, effective, token);
-                if (AllowanceCalculator.ApplicableBudget(data, effective, request.Currency!).Revision is null)
+                var (budget, revision) = AllowanceCalculator.ApplicableBudget(data, effective, request.Currency!);
+                if (revision is null)
                     return new(PlanStatus.Unavailable);
+                spent = budget!.IsFunded ? await funding.BudgetSpentAsync(owner, budget.Id, today, token) :
+                    await MonthSpentAsync(owner, AllowanceCalculator.MonthStart(effective), request.Currency!, token);
             }
-
-            var spent = request.Mode == SpendingPlanRevision.Automatic
-                ? await MonthSpentAsync(owner, AllowanceCalculator.MonthStart(effective), request.Currency!, token) : 0;
             store.Add(SpendingPlanRevision.Allowance(owner, effective, request.Mode, request.Currency,
                 request.DailyAmount, request.RolloverEnabled, spent));
             await store.SaveAsync(token);
@@ -184,26 +207,36 @@ public sealed class SpendingPlanService(ICurrentUser current, ISessionStore sess
     {
         var revisions = await store.RevisionsAsync(budget.UserId, DateOnly.MaxValue, [budget.Id], token);
         var spent = await MonthSpentAsync(budget.UserId, budget.Month, budget.Currency, token);
-        return new(status, BudgetOutput(budget, revisions, today, spent));
+        return new(status, await DescribeBudgetAsync(budget, revisions, today, spent, token));
     }
 
-    private static BudgetResponse BudgetOutput(MonthlyBudget budget, IEnumerable<SpendingPlanRevision> revisions, DateOnly today,
-        decimal spent)
+    public async Task<BudgetResponse> DescribeBudgetAsync(MonthlyBudget budget, IEnumerable<SpendingPlanRevision> revisions,
+        DateOnly today, decimal spent, CancellationToken token)
     {
         var records = revisions.Where(row => row.BudgetId == budget.Id).ToArray();
-        var active = AllowanceCalculator.Latest(records, today);
+        var active = AllowanceCalculator.Latest(records, budget is { IsFunded: true, ArchivedOn: { } archived } && archived <= today
+            ? archived.AddDays(-1) : today);
         var earliestDay = records.Min(row => row.EffectiveOn);
         var shown = active ?? AllowanceCalculator.Latest(records, earliestDay)!;
         var pending = AllowanceCalculator.Latest(records, DateOnly.MaxValue)!;
         var state = budget.ArchivedOn.HasValue ? "archived" : budget.Month < AllowanceCalculator.MonthStart(today)
             ? "completed" : active is null ? "planned" : "active";
         var amount = shown.Amount!.Value;
+        FundingBalance? balance = null;
+        string? reserved = null;
+        if (FundingRules.SourceOf(budget) is { } source)
+        {
+            spent = await funding.BudgetSpentAsync(budget.UserId, budget.Id, today, token);
+            balance = (await funding.PositionAsync(budget.UserId, source, today, token))?.Describe();
+            reserved = FinancialAmounts.Format(FundingRules.Reservation(budget, records, today, spent));
+        }
         return new(budget.Id, budget.Month.ToString("yyyy-MM", CultureInfo.InvariantCulture), budget.Currency,
             FinancialAmounts.Format(amount), FinancialAmounts.Format(spent), FinancialAmounts.Format(amount - spent),
             AllowanceCalculator.Percent(spent, amount), state, DateTime.SpecifyKind(budget.CreatedAt, DateTimeKind.Utc),
             DateTime.SpecifyKind(budget.UpdatedAt, DateTimeKind.Utc), shown.EffectiveOn,
             active is not null && pending.EffectiveOn > today && !budget.ArchivedOn.HasValue
-                ? new(FinancialAmounts.Format(pending.Amount!.Value), pending.EffectiveOn) : null, budget.ArchivedOn);
+                ? new(FinancialAmounts.Format(pending.Amount!.Value), pending.EffectiveOn) : null, budget.ArchivedOn,
+            budget.Name, budget.IsFunded ? "funded" : "legacy", balance, reserved);
     }
 
     private async Task<decimal> MonthSpentAsync(Guid owner, DateOnly month, string currency, CancellationToken token) =>

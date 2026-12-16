@@ -23,7 +23,7 @@ internal sealed class FinancialQueries(PaceDbContext database) : IFinancialQueri
     public async Task<FinancialPage<TransactionResponse>> HistoryAsync(Guid owner, HistoryQuery query, CancellationToken token)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, token);
-        var entries = Rows(owner, query.Type, query.From, query.To);
+        var entries = Rows(owner, query.Type, query.From, query.To, includeFunding: true);
         if (query.CategoryId is { } categoryId)
             entries = entries.Where(row => row.CategoryId == categoryId);
         if (query.Currency is { } currency)
@@ -50,13 +50,17 @@ internal sealed class FinancialQueries(PaceDbContext database) : IFinancialQueri
                           join sourceCategory in database.FinancialCategories.AsNoTracking() on
                               (row.Source == null ? (Guid?)null : row.Source.CategoryId) equals (Guid?)sourceCategory.Id into sourceCategories
                           from sourceCategory in sourceCategories.DefaultIfEmpty()
+                          join opening in database.OpeningFunds.AsNoTracking().Where(item => item.UserId == owner) on
+                              row.Entry.OpeningFundsId equals (Guid?)opening.Id into openingSources
+                          from opening in openingSources.DefaultIfEmpty()
                           orderby row.Entry.TransactionDate descending, row.Entry.CreatedAt descending, row.Entry.Type, row.Entry.Id descending
                           select new
                           {
                               row.Entry, Category = new TransactionCategory(category.Id, category.Name, category.Icon, category.Color, category.IsArchived),
                               SourceCategory = sourceCategory == null ? null : sourceCategory.Name,
                               AllocatedSourceName = row.Source == null ? null : row.Source.SourceName,
-                              AllocatedDescription = row.Source == null ? null : row.Source.Description
+                              AllocatedDescription = row.Source == null ? null : row.Source.Description,
+                              OpeningLabel = opening == null ? null : opening.Label
                           }).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToListAsync(token);
 
         await transaction.CommitAsync(token);
@@ -64,7 +68,9 @@ internal sealed class FinancialQueries(PaceDbContext database) : IFinancialQueri
             row.Entry.Currency, row.Entry.TransactionDate, row.Entry.PaymentMethod, row.Entry.Description, row.Entry.Notes,
             row.Category, row.Entry.IncomeSourceId, row.SourceCategory is null ? null :
                 IncomeSourceLabel.Format(row.SourceCategory, row.AllocatedSourceName, row.AllocatedDescription),
-            row.Entry.SourceName, Utc(row.Entry.CreatedAt), Utc(row.Entry.UpdatedAt))).ToArray(),
+            row.Entry.SourceName, Utc(row.Entry.CreatedAt), Utc(row.Entry.UpdatedAt),
+            DescribeFunding(row.Entry, row.OpeningLabel, row.SourceCategory is null ? null :
+                IncomeSourceLabel.Format(row.SourceCategory, row.AllocatedSourceName, row.AllocatedDescription)))).ToArray(),
             query.Page, query.PageSize, total);
     }
 
@@ -94,7 +100,7 @@ internal sealed class FinancialQueries(PaceDbContext database) : IFinancialQueri
                           total.Amount, total.Count)).ToListAsync(token);
     }
 
-    private IQueryable<TransactionRow> Rows(Guid owner, string? type, DateOnly? from, DateOnly? to)
+    private IQueryable<TransactionRow> Rows(Guid owner, string? type, DateOnly? from, DateOnly? to, bool includeFunding = false)
     {
         var incomes = database.Incomes.AsNoTracking().Where(row => row.UserId == owner && row.DeletedAt == null &&
             (from == null || row.IncomeDate >= from) && (to == null || row.IncomeDate <= to))
@@ -103,6 +109,7 @@ internal sealed class FinancialQueries(PaceDbContext database) : IFinancialQueri
                 Id = row.Id, Type = FinancialCategory.Income, Amount = row.Amount, Currency = row.Currency,
                 TransactionDate = row.IncomeDate, PaymentMethod = row.PaymentMethod, Description = row.Description,
                 Notes = row.Notes, CategoryId = row.CategoryId, IncomeSourceId = null, SourceName = row.SourceName,
+                OpeningFundsId = null, BudgetId = null, BudgetName = null,
                 CreatedAt = row.CreatedAt, UpdatedAt = row.UpdatedAt
             });
         var expenses = database.Expenses.AsNoTracking().Where(row => row.UserId == owner && row.DeletedAt == null &&
@@ -111,7 +118,14 @@ internal sealed class FinancialQueries(PaceDbContext database) : IFinancialQueri
             {
                 Id = row.Id, Type = FinancialCategory.Expense, Amount = row.Amount, Currency = row.Currency,
                 TransactionDate = row.ExpenseDate, PaymentMethod = row.PaymentMethod, Description = row.Description,
-                Notes = row.Notes, CategoryId = row.CategoryId, IncomeSourceId = row.IncomeSourceId, SourceName = null,
+                Notes = row.Notes, CategoryId = row.CategoryId, SourceName = null,
+                IncomeSourceId = row.IncomeSourceId ?? (includeFunding ? database.MonthlyBudgets
+                    .Where(budget => budget.Id == row.BudgetId).Select(budget => budget.IncomeSourceId).FirstOrDefault() : null),
+                OpeningFundsId = row.OpeningFundsId ?? (includeFunding ? database.MonthlyBudgets
+                    .Where(budget => budget.Id == row.BudgetId).Select(budget => budget.OpeningFundsId).FirstOrDefault() : null),
+                BudgetId = row.BudgetId,
+                BudgetName = includeFunding ? database.MonthlyBudgets.Where(budget => budget.Id == row.BudgetId)
+                    .Select(budget => budget.Name).FirstOrDefault() : null,
                 CreatedAt = row.CreatedAt, UpdatedAt = row.UpdatedAt
             });
         return type switch
@@ -123,6 +137,14 @@ internal sealed class FinancialQueries(PaceDbContext database) : IFinancialQueri
     }
 
     private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
+
+    private static FundingReference? DescribeFunding(TransactionRow row, string? openingLabel, string? incomeLabel)
+    {
+        var source = row.IncomeSourceId is { } income ? new FundingSource("income", income) :
+            row.OpeningFundsId is { } opening ? new("openingFunds", opening) : null;
+        return source is null ? null : new(row.BudgetId is null ? "direct" : "budget", row.BudgetId,
+            row.BudgetName, source, incomeLabel ?? openingLabel);
+    }
 
     private sealed class TransactionRow
     {
@@ -136,6 +158,9 @@ internal sealed class FinancialQueries(PaceDbContext database) : IFinancialQueri
         public string? Notes { get; init; }
         public Guid CategoryId { get; init; }
         public Guid? IncomeSourceId { get; init; }
+        public Guid? OpeningFundsId { get; init; }
+        public Guid? BudgetId { get; init; }
+        public string? BudgetName { get; init; }
         public string? SourceName { get; init; }
         public DateTime CreatedAt { get; init; }
         public DateTime UpdatedAt { get; init; }

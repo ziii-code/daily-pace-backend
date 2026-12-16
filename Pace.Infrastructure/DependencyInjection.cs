@@ -88,6 +88,8 @@ public static class DependencyInjection
         services.AddScoped<IFinancialQueries, FinancialQueries>();
         services.AddScoped<FinancialReadService>();
         services.AddScoped<ISpendingPlanStore, SpendingPlanStore>();
+        services.AddScoped<IFundingStore, FundingStore>();
+        services.AddScoped<OpeningFundsService>();
         services.AddScoped<SpendingPlanService>();
         services.AddSingleton<IPasswordHasher<string>, PasswordHasher<string>>();
         services.AddScoped<IRegistrationPasswordHasher, RegistrationPasswordHasher>();

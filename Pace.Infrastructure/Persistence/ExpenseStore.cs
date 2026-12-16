@@ -1,12 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using MySql.Data.MySqlClient;
 using Pace.Application.Expenses;
+using Pace.Application.Finances;
 using Pace.Domain.Entities;
 using Pace.Domain.Preferences;
 
 namespace Pace.Infrastructure.Persistence;
 
-internal sealed class ExpenseStore(PaceDbContext database) : IExpenseStore
+internal sealed class ExpenseStore(PaceDbContext database, IFundingStore funding) : IExpenseStore
 {
     public async Task<ExpensePage> ListAsync(Guid owner, ExpenseQuery query, CancellationToken token)
     {
@@ -35,8 +36,17 @@ internal sealed class ExpenseStore(PaceDbContext database) : IExpenseStore
             .OrderByDescending(row => row.Expense.ExpenseDate).ThenByDescending(row => row.Expense.CreatedAt)
             .ThenByDescending(row => row.Expense.Id).ToListAsync(token);
 
-        return new(found.Select(row => ExpenseResponse.From(row.Expense, row.Category)).ToArray(),
-            query.Page, query.PageSize, total);
+        var responses = new List<ExpenseResponse>(found.Count);
+        foreach (var row in found)
+        {
+            var reference = await funding.DescribeExpenseAsync(row.Expense, token);
+            responses.Add(ExpenseResponse.From(row.Expense, row.Category) with
+            {
+                Funding = reference,
+                IncomeSourceId = reference?.Source is { Kind: "income" } source ? source.Id : row.Expense.IncomeSourceId
+            });
+        }
+        return new(responses, query.Page, query.PageSize, total);
     }
 
     public Task<Expense?> FindAsync(Guid owner, Guid id, CancellationToken token) =>

@@ -40,6 +40,13 @@ public sealed class ExpenseConfiguration : IEntityTypeConfiguration<Expense>
             .HasPrincipalKey(income => new { income.Id, income.UserId, income.Currency })
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(expense => new { expense.IncomeSourceId, expense.UserId, expense.DeletedAt, expense.ExpenseDate });
+        builder.ToTable("Expenses", table => table.HasCheckConstraint("CK_Expenses_Funding",
+            "(IncomeSourceId IS NOT NULL) + (OpeningFundsId IS NOT NULL) + (BudgetId IS NOT NULL) <= 1"));
+        builder.HasOne<OpeningFunds>().WithMany().HasForeignKey(row => new { row.OpeningFundsId, row.UserId, row.Currency })
+            .HasPrincipalKey(row => new { row.Id, row.UserId, row.Currency }).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<MonthlyBudget>().WithMany().HasForeignKey(row => new { row.BudgetId, row.UserId, row.Currency })
+            .HasPrincipalKey(row => new { row.Id, row.UserId, row.Currency }).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(row => new { row.BudgetId, row.DeletedAt, row.ExpenseDate });
     }
 
     private static string ExactValues(string column, IEnumerable<string> values) =>

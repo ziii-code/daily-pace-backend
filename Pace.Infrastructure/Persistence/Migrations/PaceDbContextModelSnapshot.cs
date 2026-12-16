@@ -76,6 +76,9 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<Guid?>("BudgetId")
+                        .HasColumnType("char(36)");
+
                     b.Property<Guid>("CategoryId")
                         .HasColumnType("char(36)");
 
@@ -109,6 +112,9 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("varchar(500)");
 
+                    b.Property<Guid?>("OpeningFundsId")
+                        .HasColumnType("char(36)");
+
                     b.Property<string>("PaymentMethod")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -132,7 +138,13 @@ namespace Pace.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId", "ClientSubmissionId")
                         .IsUnique();
 
+                    b.HasIndex("BudgetId", "DeletedAt", "ExpenseDate");
+
+                    b.HasIndex("BudgetId", "UserId", "Currency");
+
                     b.HasIndex("IncomeSourceId", "UserId", "Currency");
+
+                    b.HasIndex("OpeningFundsId", "UserId", "Currency");
 
                     b.HasIndex("IncomeSourceId", "UserId", "DeletedAt", "ExpenseDate");
 
@@ -145,6 +157,8 @@ namespace Pace.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_Expenses_Currency", "CAST(Currency AS BINARY) IN ('NGN', 'USD', 'GBP', 'EUR', 'GHS', 'CAD', 'ZAR')");
 
                             t.HasCheckConstraint("CK_Expenses_DeletionTimestamp", "DeletedAt IS NULL OR (DeletedAt = UpdatedAt AND DeletedAt >= CreatedAt)");
+
+                            t.HasCheckConstraint("CK_Expenses_Funding", "(IncomeSourceId IS NOT NULL) + (OpeningFundsId IS NOT NULL) + (BudgetId IS NOT NULL) <= 1");
 
                             t.HasCheckConstraint("CK_Expenses_PaymentMethod", "CAST(PaymentMethod AS BINARY) IN ('cash', 'card', 'bank_transfer', 'mobile_money', 'other')");
                         });
@@ -728,8 +742,18 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .HasMaxLength(3)
                         .HasColumnType("varchar(3)");
 
+                    b.Property<Guid?>("IncomeSourceId")
+                        .HasColumnType("char(36)");
+
                     b.Property<DateTime>("Month")
                         .HasColumnType("date");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<Guid?>("OpeningFundsId")
+                        .HasColumnType("char(36)");
 
                     b.Property<decimal>("SubmissionAmount")
                         .HasPrecision(18, 2)
@@ -747,6 +771,10 @@ namespace Pace.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId", "ClientSubmissionId")
                         .IsUnique();
 
+                    b.HasIndex("IncomeSourceId", "UserId", "Currency");
+
+                    b.HasIndex("OpeningFundsId", "UserId", "Currency");
+
                     b.HasIndex("UserId", "Month", "Currency", "ActiveSlot")
                         .IsUnique();
 
@@ -755,6 +783,8 @@ namespace Pace.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_MonthlyBudgets_Amount", "SubmissionAmount > 0");
 
                             t.HasCheckConstraint("CK_MonthlyBudgets_Currency", "CAST(Currency AS BINARY) IN ('NGN', 'USD', 'GBP', 'EUR', 'GHS', 'CAD', 'ZAR')");
+
+                            t.HasCheckConstraint("CK_MonthlyBudgets_Funding", "(IncomeSourceId IS NULL OR OpeningFundsId IS NULL) AND ((IncomeSourceId IS NULL AND OpeningFundsId IS NULL AND Name IS NULL) OR (Name IS NOT NULL AND CHAR_LENGTH(TRIM(Name)) > 0 AND (IncomeSourceId IS NOT NULL OR OpeningFundsId IS NOT NULL)))");
 
                             t.HasCheckConstraint("CK_MonthlyBudgets_Month", "DAYOFMONTH(Month) = 1");
                         });
@@ -775,6 +805,57 @@ namespace Pace.Infrastructure.Persistence.Migrations
                     b.HasKey("UserId", "Date");
 
                     b.ToTable("NoSpendDays");
+                });
+
+            modelBuilder.Entity("Pace.Domain.Entities.OpeningFunds", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("char(36)");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("ArchivedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("ClientSubmissionId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("varchar(3)");
+
+                    b.Property<DateTime>("EffectiveOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<byte[]>("SubmissionDigest")
+                        .IsRequired()
+                        .HasColumnType("binary(32)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "ClientSubmissionId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "EffectiveOn", "Id");
+
+                    b.ToTable("OpeningFunds", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_OpeningFunds_Values", "Amount > 0 AND CHAR_LENGTH(TRIM(Label)) > 0 AND CAST(Currency AS BINARY) IN ('NGN', 'USD', 'GBP', 'EUR', 'GHS', 'CAD', 'ZAR')");
+                        });
                 });
 
             modelBuilder.Entity("Pace.Domain.Entities.PasswordResetAttempt", b =>
@@ -1195,9 +1276,21 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Pace.Domain.Entities.MonthlyBudget", null)
+                        .WithMany()
+                        .HasForeignKey("BudgetId", "UserId", "Currency")
+                        .HasPrincipalKey("Id", "UserId", "Currency")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Pace.Domain.Entities.Income", null)
                         .WithMany()
                         .HasForeignKey("IncomeSourceId", "UserId", "Currency")
+                        .HasPrincipalKey("Id", "UserId", "Currency")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Pace.Domain.Entities.OpeningFunds", null)
+                        .WithMany()
+                        .HasForeignKey("OpeningFundsId", "UserId", "Currency")
                         .HasPrincipalKey("Id", "UserId", "Currency")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
@@ -1241,9 +1334,30 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Pace.Domain.Entities.Income", null)
+                        .WithMany()
+                        .HasForeignKey("IncomeSourceId", "UserId", "Currency")
+                        .HasPrincipalKey("Id", "UserId", "Currency")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Pace.Domain.Entities.OpeningFunds", null)
+                        .WithMany()
+                        .HasForeignKey("OpeningFundsId", "UserId", "Currency")
+                        .HasPrincipalKey("Id", "UserId", "Currency")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Pace.Domain.Entities.NoSpendDay", b =>
+                {
+                    b.HasOne("Pace.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Pace.Domain.Entities.OpeningFunds", b =>
                 {
                     b.HasOne("Pace.Domain.Entities.User", null)
                         .WithMany()

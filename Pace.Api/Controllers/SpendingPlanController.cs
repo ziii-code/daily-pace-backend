@@ -18,8 +18,31 @@ public sealed class SpendingPlanController(SpendingPlanService plans) : Controll
     [ProducesResponseType<BudgetResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<BudgetResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<BudgetResponse>> Create(CreateBudgetRequest request, CancellationToken token)
+    public Task<ActionResult<BudgetResponse>> Create(CreateBudgetRequest request, CancellationToken token) =>
+        CreateCoreAsync(request, fundedRoute: false, token);
+
+    [HttpPost("/api/budgets/funded")]
+    [EndpointSummary("Reserve funds from an explicit source and create a monthly budget")]
+    [ProducesResponseType<BudgetResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<BudgetResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public Task<ActionResult<BudgetResponse>> CreateFunded(CreateFundedBudgetRequest request, CancellationToken token) =>
+        CreateCoreAsync(new(request.ClientSubmissionId, request.Month, request.Currency, request.Amount)
+        {
+            Name = request.Name,
+            FundingSource = request.FundingSource
+        }, fundedRoute: true, token);
+
+    private async Task<ActionResult<BudgetResponse>> CreateCoreAsync(CreateBudgetRequest request, bool fundedRoute,
+        CancellationToken token)
     {
+        if (fundedRoute || request.FundingSource is not null || request.Name is not null)
+        {
+            if (request.FundingSource is not { Kind: "income" or "openingFunds" } source || source.Id == Guid.Empty)
+                ModelState.AddModelError("fundingSource", "Choose an income or opening funds record.");
+            if (request.Name?.Trim() is not { Length: > 0 and <= 100 })
+                ModelState.AddModelError("name", "Enter a budget name of up to 100 characters.");
+        }
         if (!SpendingPlanService.TryMonth(request.Month, out var month) || month.Year == 9999)
             ModelState.AddModelError("month", "Use a calendar month in YYYY-MM format, from year 1000 through 9998.");
         if (request.ClientSubmissionId == Guid.Empty)
@@ -30,7 +53,7 @@ public sealed class SpendingPlanController(SpendingPlanService plans) : Controll
         if (!ModelState.IsValid)
             return ValidationProblem(ModelState);
 
-        var result = await plans.CreateAsync(request, month, token);
+        var result = await plans.CreateAsync(request with { Name = request.Name?.Trim() }, month, token);
         return result.Status == PlanStatus.Created
             ? CreatedAtRoute(nameof(GetBudget), new { result.Value!.Id }, result.Value) : Respond(result);
     }
@@ -129,6 +152,8 @@ public sealed class SpendingPlanController(SpendingPlanService plans) : Controll
                 return Problem(statusCode: 409, title: "Budget operation conflicts with an existing budget or historical record.");
             case PlanStatus.Unavailable:
                 return Problem(statusCode: 409, title: "Automatic allowances require a monthly budget for the effective date and currency.");
+            case PlanStatus.FundingUnavailable:
+                return Problem(statusCode: 409, title: "The funding source is ineligible or has insufficient unallocated funds.");
             case PlanStatus.InvalidMonth:
                 ModelState.AddModelError(dateField, dateField == "from" ?
                     "Use up to 93 inclusive local calendar dates ending no later than today." :

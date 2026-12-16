@@ -3,12 +3,13 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Pace.Application.Accounts;
 using Pace.Application.Calendar;
+using Pace.Application.Finances;
 using Pace.Domain.Entities;
 
 namespace Pace.Application.Expenses;
 
 public sealed class ExpenseService(ICurrentUser current, ISessionStore sessions, IExpenseStore expenses,
-    UserCalendar calendar, TimeProvider clock)
+    UserCalendar calendar, TimeProvider clock, IFundingStore funding)
 {
     public async Task<ExpensePage?> ListAsync(ExpenseQuery query, CancellationToken token)
     {
@@ -28,20 +29,23 @@ public sealed class ExpenseService(ICurrentUser current, ISessionStore sessions,
             return new(ExpenseStatus.Missing);
 
         var category = await expenses.FindCategoryAsync(owner, expense.CategoryId, token);
-        return category is null ? new(ExpenseStatus.Missing) : Success(expense, category);
+        return category is null ? new(ExpenseStatus.Missing) : await SuccessAsync(expense, category, token);
     }
 
     public async Task<ExpenseResult> CreateAsync(CreateExpenseRequest request, CancellationToken token)
     {
         var details = new ExpenseDetails(request.CategoryId, request.Amount, request.ExpenseDate,
-            request.PaymentMethod, Clean(request.Description), Clean(request.Notes), request.IncomeSourceId);
+            request.PaymentMethod, Clean(request.Description), Clean(request.Notes), request.IncomeSourceId,
+            request.OpeningFundsId, request.BudgetId);
         // Explicit canonical representation stays stable across edits and process restarts.
         var digest = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new string?[]
         {
             request.Currency, details.CategoryId.ToString("D"), details.Amount.ToString("F2", CultureInfo.InvariantCulture),
             details.ExpenseDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), details.PaymentMethod,
             details.Description, details.Notes
-        }.Concat(details.IncomeSourceId is { } source ? [source.ToString("D")] : Array.Empty<string>()).ToArray()));
+        }.Concat(details.IncomeSourceId is { } source ? [source.ToString("D")] : Array.Empty<string>())
+            .Concat(details.OpeningFundsId is { } opening ? ["openingFunds", opening.ToString("D")] : [])
+            .Concat(details.BudgetId is { } budget ? ["budget", budget.ToString("D")] : []).ToArray()));
 
         try
         {
@@ -59,11 +63,13 @@ public sealed class ExpenseService(ICurrentUser current, ISessionStore sessions,
                 if (details.IncomeSourceId is { } sourceId &&
                     !await expenses.IsValidIncomeSourceAsync(owner, sourceId, request.Currency, details.ExpenseDate, token))
                     return new(ExpenseStatus.InvalidIncomeSource);
+                if (!await ValidFundingAsync(owner, request.Currency, details, now, false, token))
+                    return new(ExpenseStatus.InvalidFunding);
 
                 var expense = new Expense(owner, request.ClientSubmissionId, digest, request.Currency, details, now.UtcDateTime);
                 expenses.Add(expense);
                 await expenses.SaveAsync(token);
-                return new(ExpenseStatus.Created, ExpenseResponse.From(expense, category));
+                return (await SuccessAsync(expense, category, token)) with { Status = ExpenseStatus.Created };
             }, token);
         }
         catch (ExpenseSubmissionConflictException)
@@ -89,15 +95,21 @@ public sealed class ExpenseService(ICurrentUser current, ISessionStore sessions,
             if (request.ExpenseDate != expense.ExpenseDate && await IsFutureAsync(owner, request.ExpenseDate, now, token))
                 return new(ExpenseStatus.FutureDate);
 
-            var sourceId = request.HasIncomeSourceId ? request.IncomeSourceId : expense.IncomeSourceId;
+            var selectsFunding = request.HasIncomeSourceId || request.HasOpeningFundsId || request.HasBudgetId;
+            var sourceId = selectsFunding ? request.IncomeSourceId : expense.IncomeSourceId;
             if (sourceId is { } selected &&
                 !await expenses.IsValidIncomeSourceAsync(owner, selected, expense.Currency, request.ExpenseDate, token))
                 return new(ExpenseStatus.InvalidIncomeSource);
 
-            expense.Update(new(request.CategoryId, request.Amount, request.ExpenseDate, request.PaymentMethod,
-                Clean(request.Description), Clean(request.Notes), sourceId), now.UtcDateTime);
+            var details = new ExpenseDetails(request.CategoryId, request.Amount, request.ExpenseDate, request.PaymentMethod,
+                Clean(request.Description), Clean(request.Notes), sourceId,
+                selectsFunding ? request.OpeningFundsId : expense.OpeningFundsId,
+                selectsFunding ? request.BudgetId : expense.BudgetId);
+            if (!await ValidFundingAsync(owner, expense.Currency, details, now, details.BudgetId == expense.BudgetId, token))
+                return new(ExpenseStatus.InvalidFunding);
+            expense.Update(details, now.UtcDateTime);
             await expenses.SaveAsync(token);
-            return Success(expense, category);
+            return await SuccessAsync(expense, category, token);
         }, token);
 
     public Task<ExpenseResult> DeleteAsync(Guid id, CancellationToken token) => WriteAsync(async (owner, now) =>
@@ -116,7 +128,7 @@ public sealed class ExpenseService(ICurrentUser current, ISessionStore sessions,
             return new(ExpenseStatus.Conflict);
 
         var category = await expenses.FindCategoryAsync(owner, prior.CategoryId, token);
-        return category is null ? new(ExpenseStatus.Conflict) : Success(prior, category);
+        return category is null ? new(ExpenseStatus.Conflict) : await SuccessAsync(prior, category, token);
     }
 
     private async Task<bool> IsFutureAsync(Guid owner, DateOnly date, DateTimeOffset now, CancellationToken token) =>
@@ -138,6 +150,29 @@ public sealed class ExpenseService(ICurrentUser current, ISessionStore sessions,
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private static ExpenseResult Success(Expense expense, ExpenseCategoryResponse category) =>
-        new(ExpenseStatus.Success, ExpenseResponse.From(expense, category));
+    private async Task<bool> ValidFundingAsync(Guid owner, string currency, ExpenseDetails details, DateTimeOffset now,
+        bool retain, CancellationToken token)
+    {
+        var ids = new[] { details.IncomeSourceId, details.OpeningFundsId, details.BudgetId };
+        if (ids.Contains(Guid.Empty) || ids.Count(id => id.HasValue) > 1)
+            return false;
+        if (details.OpeningFundsId is { } opening)
+        {
+            var row = await funding.OpeningAsync(owner, opening, token);
+            return row is { ArchivedAt: null } && row.Currency == currency && row.EffectiveOn <= details.ExpenseDate;
+        }
+        return details.BudgetId is not { } budget ||
+            await funding.IsChargeableAsync(owner, budget, currency, details.ExpenseDate,
+                calendar.LocalDateAt(now, await expenses.GetTimezoneAsync(owner, token)), retain, token);
+    }
+
+    private async Task<ExpenseResult> SuccessAsync(Expense expense, ExpenseCategoryResponse category, CancellationToken token)
+    {
+        var reference = await funding.DescribeExpenseAsync(expense, token);
+        return new(ExpenseStatus.Success, ExpenseResponse.From(expense, category) with
+        {
+            Funding = reference,
+            IncomeSourceId = reference?.Source is { Kind: "income" } source ? source.Id : expense.IncomeSourceId
+        });
+    }
 }

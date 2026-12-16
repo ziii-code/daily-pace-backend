@@ -3,7 +3,8 @@ using System.Globalization;
 namespace Pace.Application.Finances;
 
 public sealed record IncomeSourceSummary(Guid IncomeId, string Label, string? SourceName, string IncomeAmount,
-    string AllocatedSpent, string Remaining, string Currency, DateOnly IncomeDate, long ExpenseCount);
+    string AllocatedSpent, string Remaining, string Currency, DateOnly IncomeDate, long ExpenseCount,
+    string? Reserved = null, string? Unallocated = null);
 
 public sealed record SourceQuery(string? Currency, int Page = 1, int PageSize = 20);
 
@@ -19,7 +20,9 @@ public sealed record TransactionCategory(Guid Id, string Name, string Icon, stri
 
 public sealed record TransactionResponse(Guid Id, string Type, decimal Amount, string Currency, DateOnly TransactionDate,
     string PaymentMethod, string? Description, string? Notes, TransactionCategory Category, Guid? IncomeSourceId,
-    string? IncomeSourceLabel, string? SourceName, DateTime CreatedAt, DateTime UpdatedAt);
+    string? IncomeSourceLabel, string? SourceName, DateTime CreatedAt, DateTime UpdatedAt,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    FundingReference? Funding = null);
 
 public sealed record FinancialSummary(DateOnly From, DateOnly To, string Currency, string Timezone,
     string TotalIncome, string TotalExpenses, string NetRecordedAmount, long IncomeCount, long ExpenseCount,

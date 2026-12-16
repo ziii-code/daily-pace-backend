@@ -1,12 +1,23 @@
 using System.Text.Json.Serialization;
 using Pace.Domain.Entities;
+using Pace.Application.Finances;
 
 namespace Pace.Application.Budgets;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CreateBudgetRequest([property: JsonRequired] Guid ClientSubmissionId,
     [property: JsonRequired] string Month, [property: JsonRequired] string Currency,
-    [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.Strict)] decimal Amount);
+    [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.Strict)] decimal Amount)
+{
+    public string? Name { get; init; }
+    public FundingSource? FundingSource { get; init; }
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CreateFundedBudgetRequest([property: JsonRequired] Guid ClientSubmissionId,
+    [property: JsonRequired] string Month, [property: JsonRequired] string Currency,
+    [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.Strict)] decimal Amount,
+    [property: JsonRequired] string Name, [property: JsonRequired] FundingSource FundingSource);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record UpdateBudgetRequest(
@@ -21,7 +32,8 @@ public sealed record BudgetPage(IReadOnlyList<BudgetResponse> Items, int Page, i
 
 public sealed record BudgetResponse(Guid Id, string Month, string Currency, string Amount, string Spent,
     string Remaining, decimal UsedPercent, string Status, DateTime CreatedAt, DateTime UpdatedAt,
-    DateOnly EffectiveOn, PendingBudgetAmount? Pending, DateOnly? ArchivedOn);
+    DateOnly EffectiveOn, PendingBudgetAmount? Pending, DateOnly? ArchivedOn, string? Name = null,
+    string FundingMode = "legacy", FundingBalance? Funding = null, string? Reserved = null);
 public sealed record PendingBudgetAmount(string Amount, DateOnly EffectiveOn);
 
 public sealed record AllowanceConfiguration(string Mode, string? Currency, string? DailyAmount, bool RolloverEnabled,
@@ -29,13 +41,14 @@ public sealed record AllowanceConfiguration(string Mode, string? Currency, strin
 public sealed record AllowanceSettingsResponse(AllowanceConfiguration Current, AllowanceConfiguration? Pending);
 public sealed record AllowanceHistory(IReadOnlyList<AllowanceDay> Items);
 public sealed record AllowanceDay(DateOnly LocalDate, string Currency, string Mode, string? BaseAllowance,
-    string? RolloverAmount, string? DailyLimit, string Spent, string? Remaining, decimal? UsedPercent, bool RolloverEnabled);
+    string? RolloverAmount, string? DailyLimit, string Spent, string? Remaining, decimal? UsedPercent, bool RolloverEnabled,
+    string SpendingScope = "account", Guid? BudgetId = null);
 
 public sealed record PlanData(IReadOnlyList<MonthlyBudget> Budgets, IReadOnlyList<SpendingPlanRevision> Revisions,
     IReadOnlyList<DailyRecordedExpense> Spending);
-public sealed record DailyRecordedExpense(DateOnly Date, string Currency, decimal Amount);
+public sealed record DailyRecordedExpense(DateOnly Date, string Currency, decimal Amount, Guid? BudgetId = null);
 public sealed record BudgetRows(IReadOnlyList<MonthlyBudget> Items, long Count);
-public enum PlanStatus { Ok, Created, Missing, Unauthorized, Conflict, InvalidMonth, InvalidSettings, Unavailable }
+public enum PlanStatus { Ok, Created, Missing, Unauthorized, Conflict, InvalidMonth, InvalidSettings, Unavailable, FundingUnavailable }
 public sealed record PlanResult<T>(PlanStatus Status, T? Value = null) where T : class;
 
 public interface ISpendingPlanStore

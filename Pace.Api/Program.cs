@@ -105,7 +105,8 @@ builder.Services.AddOpenApi(options =>
             paceStatusSchema.Enum = FinancialProgress.Statuses.Select(value => (JsonNode)JsonValue.Create(value)!).ToList();
         }
 
-        if (requestType == typeof(CreateBudgetRequest) || requestType == typeof(UpdateBudgetRequest) ||
+        if (requestType == typeof(CreateBudgetRequest) || requestType == typeof(CreateFundedBudgetRequest) ||
+            requestType == typeof(UpdateBudgetRequest) ||
             requestType == typeof(SetAllowanceRequest))
         {
             schema.AdditionalPropertiesAllowed = false;

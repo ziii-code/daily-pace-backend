@@ -13,6 +13,7 @@ using Pace.Application.Accounts;
 using Pace.Application.Budgets;
 using Pace.Application.Dashboard;
 using Pace.Application.Expenses;
+using Pace.Application.Finances;
 using Pace.Application.Incomes;
 using Pace.Domain.Entities;
 using Pace.Infrastructure;
@@ -203,6 +204,7 @@ public sealed class MySqlSpendingPlanTests
             changed.EnsureSuccessStatusCode();
             using var suppressed = await other.PostAsync(sync, null);
             Assert.Equal(0, (await suppressed.Content.ReadFromJsonAsync<NotificationSync>())!.Created);
+            await VerifyFundedBudgetAsync();
 
             var session = await db.UserSessions.AsNoTracking().SingleAsync(row => row.UserId == firstId);
             var currentTime = clock.GetUtcNow();
@@ -226,8 +228,9 @@ public sealed class MySqlSpendingPlanTests
                 await db.NoSpendDays.Where(row => row.UserId == id).ExecuteDeleteAsync();
                 await db.FinancialNotifications.Where(row => row.UserId == id).ExecuteDeleteAsync();
                 await db.SpendingPlanRevisions.Where(row => row.UserId == id).ExecuteDeleteAsync();
-                await db.MonthlyBudgets.Where(row => row.UserId == id).ExecuteDeleteAsync();
                 await db.Expenses.Where(row => row.UserId == id).ExecuteDeleteAsync();
+                await db.MonthlyBudgets.Where(row => row.UserId == id).ExecuteDeleteAsync();
+                await db.OpeningFunds.Where(row => row.UserId == id).ExecuteDeleteAsync();
                 await db.Incomes.Where(row => row.UserId == id).ExecuteDeleteAsync();
                 await db.FinancialCategories.Where(row => row.UserId == id).ExecuteDeleteAsync();
                 await db.Users.Where(row => row.Id == id).ExecuteDeleteAsync();
@@ -235,6 +238,85 @@ public sealed class MySqlSpendingPlanTests
         }
 
         async Task<AllowanceDay> Today() => (await client.GetFromJsonAsync<AllowanceDay>("/api/allowances/today"))!;
+
+        async Task VerifyFundedBudgetAsync()
+        {
+            var account = await AddAccount();
+            using var browser = app.GetTestClient();
+            browser.DefaultRequestHeaders.Authorization = new("Bearer", account.AccessToken);
+            var day = (await browser.GetFromJsonAsync<DashboardSummaryResponse>(DashboardRoute))!.LocalDate;
+            var month = day.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
+            var incomeCategory = await db.FinancialCategories.AsNoTracking()
+                .FirstAsync(row => row.IsSystem && row.Type == FinancialCategory.Income);
+            var expenseCategory = await db.FinancialCategories.AsNoTracking()
+                .FirstAsync(row => row.IsSystem && row.Type == FinancialCategory.Expense);
+            var salary = await AddIncome("Salary", 250000);
+            await AddIncome("Allowance", 50000);
+            var gift = await AddIncome("Gift", 20000);
+            await AddIncome("Freelance", 80000);
+            var source = new FundingSource("income", salary.Id);
+            var request = new CreateBudgetRequest(Guid.NewGuid(), month, "NGN", 150000)
+                { Name = "Living expenses", FundingSource = source };
+            var budget = await Post<BudgetResponse>("/api/budgets/funded", request);
+            Assert.Equal("100000.00", budget.Funding!.Unallocated);
+            using var replay = await browser.PostAsJsonAsync("/api/budgets/funded", request);
+            Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+            using var conflict = await browser.PostAsJsonAsync("/api/budgets/funded", request with { Amount = 150001 });
+            Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+            var groceries = await AddExpense(5000, budgetId: budget.Id);
+            await AddExpense(2000, budgetId: budget.Id);
+            await AddExpense(10000, income: gift.Id);
+            await AddExpense(3000, income: salary.Id);
+            Assert.Equal(salary.Id, groceries.IncomeSourceId);
+            Assert.Equal("budget", groceries.Funding!.Mode);
+            var dashboard = (await browser.GetFromJsonAsync<DashboardSummaryResponse>(DashboardRoute))!;
+            Assert.Equal(("20000.00", "7000.00", "13000.00", "400000.00"), (dashboard.Today.Spent,
+                dashboard.Today.BudgetSpent, dashboard.Today.OutsideBudgetSpent, dashboard.Today.IncomeReceived));
+            Assert.Equal("380000.00", dashboard.FundsSummary!.RecordedNet);
+            Assert.Equal("143000.00", dashboard.ActiveBudget!.Remaining);
+            var position = (await browser.GetFromJsonAsync<FundingBalance>($"/api/funding-sources/income/{salary.Id}"))!;
+            Assert.Equal(("240000.00", "143000.00", "97000.00"), (position.Remaining, position.Reserved, position.Unallocated));
+            var history = (await browser.GetFromJsonAsync<FinancialPage<TransactionResponse>>($"/api/transactions?incomeSourceId={salary.Id}"))!;
+            Assert.Equal(3, history.Items.Count);
+            Assert.Equal(2, history.Items.Count(item => item.Funding?.BudgetId == budget.Id));
+            using var settings = await browser.PutAsJsonAsync("/api/allowances/settings", new SetAllowanceRequest("automatic", "NGN", null));
+            settings.EnsureSuccessStatusCode();
+            var allowance = (await browser.GetFromJsonAsync<AllowanceDay>("/api/allowances/today"))!;
+            Assert.Equal(("budget", "7000.00"), (allowance.SpendingScope, allowance.Spent));
+            using var archive = await browser.DeleteAsync($"/api/budgets/{budget.Id}");
+            Assert.Equal(HttpStatusCode.NoContent, archive.StatusCode);
+            var released = (await browser.GetFromJsonAsync<FundingBalance>($"/api/funding-sources/income/{salary.Id}"))!;
+            Assert.Equal(("240000.00", "0.00"), (released.Unallocated, released.Reserved));
+            using var invalid = await browser.PostAsJsonAsync("/api/expenses",
+                new CreateExpenseRequest(Guid.NewGuid(), expenseCategory.Id, 1, "NGN", day, "cash", null, null)
+                { BudgetId = budget.Id });
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            var opening = await Post<FundingBalance>("/api/opening-funds", new CreateOpeningFunds(Guid.NewGuid(),
+                "Cash on hand", "NGN", 10, day));
+            await AddExpense(1, openingId: opening.Source.Id);
+            var bounds = await Task.WhenAll(new[] { 1, 2 }.Select(async offset =>
+                await browser.PostAsJsonAsync("/api/budgets/funded", new CreateBudgetRequest(Guid.NewGuid(),
+                    day.AddMonths(offset).ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture), "NGN", 8)
+                    { Name = "Future budget", FundingSource = opening.Source })));
+            Assert.Single(bounds, response => response.StatusCode == HttpStatusCode.Created);
+            Assert.Single(bounds, response => response.StatusCode == HttpStatusCode.Conflict);
+            dashboard = (await browser.GetFromJsonAsync<DashboardSummaryResponse>(DashboardRoute))!;
+            Assert.Equal("400000.00", dashboard.Today.IncomeReceived);
+            Assert.Equal("10.00", dashboard.FundsSummary!.OpeningFunds);
+
+            Task<IncomeResponse> AddIncome(string label, decimal amount) => Post<IncomeResponse>("/api/incomes",
+                new CreateIncomeRequest(Guid.NewGuid(), incomeCategory.Id, amount, "NGN", day, "cash", label, null));
+            Task<ExpenseResponse> AddExpense(decimal amount, Guid? income = null, Guid? openingId = null, Guid? budgetId = null) =>
+                Post<ExpenseResponse>("/api/expenses", new CreateExpenseRequest(Guid.NewGuid(), expenseCategory.Id,
+                    amount, "NGN", day, "cash", null, null) { IncomeSourceId = income, OpeningFundsId = openingId, BudgetId = budgetId });
+
+            async Task<T> Post<T>(string route, object payload)
+            {
+                using var response = await browser.PostAsJsonAsync(route, payload);
+                Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+                return (await response.Content.ReadFromJsonAsync<T>())!;
+            }
+        }
 
         async Task<TokenResponse> AddAccount()
         {

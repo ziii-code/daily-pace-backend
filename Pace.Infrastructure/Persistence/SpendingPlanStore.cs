@@ -107,8 +107,9 @@ internal sealed class SpendingPlanStore(PaceDbContext db) : ISpendingPlanStore
         revisions.AddRange(await settings.Where(row => row.EffectiveOn >= firstMonth && row.EffectiveOn <= to).ToListAsync(token));
         var spending = await db.Expenses.AsNoTracking()
             .Where(row => row.UserId == owner && row.DeletedAt == null && row.ExpenseDate >= firstMonth && row.ExpenseDate <= to)
-            .GroupBy(row => new { row.ExpenseDate, row.Currency })
-            .Select(group => new DailyRecordedExpense(group.Key.ExpenseDate, group.Key.Currency, group.Sum(row => row.Amount)))
+            .GroupBy(row => new { row.ExpenseDate, row.Currency, row.BudgetId })
+            .Select(group => new DailyRecordedExpense(group.Key.ExpenseDate, group.Key.Currency, group.Sum(row => row.Amount),
+                group.Key.BudgetId))
             .ToListAsync(token);
         return new(budgets, revisions, spending);
     }

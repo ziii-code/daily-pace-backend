@@ -39,8 +39,8 @@ public static class AllowanceCalculator
     public static IReadOnlyList<AllowanceDay> Calculate(PlanData data, DateOnly from, DateOnly to, string preferred,
         string? currencyFilter = null)
     {
-        var spending = data.Spending.ToDictionary(row => (row.Date, row.Currency), row => row.Amount);
-        var spentBefore = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        var days = data.Spending.ToLookup(row => row.Date);
+        var spentBefore = new Dictionary<(string Currency, Guid? BudgetId), decimal>();
         var result = new List<AllowanceDay>();
         DayCarry? previous = null;
         for (var date = MonthStart(from); ; date = date.AddDays(1))
@@ -55,7 +55,11 @@ public static class AllowanceCalculator
             var currency = currencyFilter ?? choice?.Currency ?? preferred;
             var mode = choice?.Currency == currency ? choice.Mode ?? SpendingPlanRevision.None : SpendingPlanRevision.None;
             var (budget, revision) = mode == SpendingPlanRevision.None ? (null, null) : ApplicableBudget(data, date, currency);
-            var balance = revision is null ? (decimal?)null : Math.Max(0, revision.Amount!.Value - spentBefore.GetValueOrDefault(currency));
+            if (mode == SpendingPlanRevision.Manual && budget?.IsFunded == true)
+                (budget, revision) = (null, null);
+            var scope = budget?.IsFunded == true ? budget.Id : (Guid?)null;
+            var balance = revision is null ? (decimal?)null : Math.Max(0,
+                revision.Amount!.Value - spentBefore.GetValueOrDefault((currency, scope)));
             var anchor = mode == SpendingPlanRevision.Automatic && revision is not null
                 ? Later(choice!, revision) : null;
             decimal? baseAmount = mode switch
@@ -69,7 +73,8 @@ public static class AllowanceCalculator
             var rollover = baseAmount is not null && choice!.RolloverEnabled;
             var carry = rollover && previous is { Enabled: true } prior && prior.Currency == currency &&
                 prior.BudgetId == budget?.Id && prior.AnchorId == anchor?.Id ? prior.Unused : 0m;
-            var spent = spending.GetValueOrDefault((date, currency));
+            var spent = days[date].Where(row => row.Currency == currency && (scope is null || row.BudgetId == scope))
+                .Sum(row => row.Amount);
             var limit = baseAmount + carry;
             if (limit.HasValue && balance.HasValue)
                 limit = Math.Min(limit.Value, balance.Value);
@@ -78,11 +83,19 @@ public static class AllowanceCalculator
             if (date >= from)
                 result.Add(new(date, currency, mode, Money(baseAmount), Money(contribution), Money(limit),
                     FinancialAmounts.Format(spent), Money(remaining), limit > 0 ? Percent(spent, limit.Value) : null,
-                    choice?.Currency == currency && choice.RolloverEnabled));
+                    choice?.Currency == currency && choice.RolloverEnabled, scope is null ? "account" : "budget", scope));
 
             previous = new(currency, budget?.Id, anchor?.Id, rollover, Math.Max(0, remaining ?? 0));
-            foreach (var row in data.Spending.Where(item => item.Date == date))
-                spentBefore[row.Currency] = spentBefore.GetValueOrDefault(row.Currency) + row.Amount;
+            foreach (var row in days[date])
+            {
+                var totalKey = (row.Currency, (Guid?)null);
+                spentBefore[totalKey] = spentBefore.GetValueOrDefault(totalKey) + row.Amount;
+                if (row.BudgetId is { } id)
+                {
+                    var key = (row.Currency, (Guid?)id);
+                    spentBefore[key] = spentBefore.GetValueOrDefault(key) + row.Amount;
+                }
+            }
 
             if (date == to)
                 return result;

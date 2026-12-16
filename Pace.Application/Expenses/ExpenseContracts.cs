@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Pace.Domain.Entities;
+using Pace.Application.Finances;
 
 namespace Pace.Application.Expenses;
 
@@ -11,6 +12,8 @@ public sealed record CreateExpenseRequest([property: JsonRequired] Guid ClientSu
     [property: JsonRequired] string PaymentMethod, string? Description, string? Notes)
 {
     public Guid? IncomeSourceId { get; init; }
+    public Guid? OpeningFundsId { get; init; }
+    public Guid? BudgetId { get; init; }
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -32,6 +35,23 @@ public sealed record UpdateExpenseRequest([property: JsonRequired] Guid Category
 
     [JsonIgnore]
     public bool HasIncomeSourceId { get; private init; }
+
+    private Guid? openingFundsId;
+    public Guid? OpeningFundsId
+    {
+        get => openingFundsId;
+        init { openingFundsId = value; HasOpeningFundsId = true; }
+    }
+
+    private Guid? budgetId;
+    public Guid? BudgetId
+    {
+        get => budgetId;
+        init { budgetId = value; HasBudgetId = true; }
+    }
+
+    [JsonIgnore] public bool HasOpeningFundsId { get; private init; }
+    [JsonIgnore] public bool HasBudgetId { get; private init; }
 }
 
 public sealed record ExpenseQuery(DateOnly? From, DateOnly? To, Guid? CategoryId, string? Currency,
@@ -41,7 +61,8 @@ public sealed record ExpenseCategoryResponse(Guid Id, string Name, bool IsArchiv
 
 public sealed record ExpenseResponse(Guid Id, Guid ClientSubmissionId, decimal Amount, string Currency,
     DateOnly ExpenseDate, string PaymentMethod, string? Description, string? Notes, ExpenseCategoryResponse Category,
-    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, Guid? IncomeSourceId = null)
+    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, Guid? IncomeSourceId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FundingReference? Funding = null)
 {
     public static ExpenseResponse From(Expense expense, ExpenseCategoryResponse category) => new(expense.Id,
         expense.ClientSubmissionId, expense.Amount, expense.Currency, expense.ExpenseDate, expense.PaymentMethod,
@@ -51,7 +72,7 @@ public sealed record ExpenseResponse(Guid Id, Guid ClientSubmissionId, decimal A
 
 public sealed record ExpensePage(IReadOnlyList<ExpenseResponse> Items, int Page, int PageSize, long TotalCount);
 
-public enum ExpenseStatus { Success, Created, Unauthorized, Missing, Conflict, InvalidCategory, FutureDate, InvalidIncomeSource }
+public enum ExpenseStatus { Success, Created, Unauthorized, Missing, Conflict, InvalidCategory, FutureDate, InvalidIncomeSource, InvalidFunding }
 
 public sealed record ExpenseResult(ExpenseStatus Status, ExpenseResponse? Expense = null);
 

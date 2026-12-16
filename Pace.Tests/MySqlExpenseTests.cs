@@ -279,7 +279,7 @@ public sealed class MySqlExpenseTests
             Assert.True(response.Headers.CacheControl.NoStore);
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             var root = json.RootElement;
-            Assert.Equal(new[] { "asOf", "localDate", "timezone", "summaryCurrency", "today", "streak", "paceScore", "week", "recentExpenses", "selectedIncomeSource" },
+            Assert.Equal(new[] { "asOf", "localDate", "timezone", "summaryCurrency", "today", "streak", "paceScore", "week", "recentExpenses", "selectedIncomeSource", "activeBudget", "fundsSummary" },
                 root.EnumerateObject().Select(property => property.Name));
             Assert.EndsWith("Z", root.GetProperty("asOf").GetString(), StringComparison.Ordinal);
             Assert.True(root.GetProperty("streak").ValueKind is JsonValueKind.Null or JsonValueKind.Object);

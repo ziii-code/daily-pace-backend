@@ -1,5 +1,7 @@
 # Daily Pace frontend integration
 
+For the local funded-budgets build, use the [funded budgets frontend handoff](DAILY_PACE_FUNDED_BUDGETS_FE_HANDOFF.md) for opening funds, reservations, expense funding and dashboard scope.
+
 Batch 4 is live in Railway RemoteDevelopment. The [financial dashboard and notifications handoff](DAILY_PACE_BATCH_4_FE_HANDOFF.md) includes the deployed routes, captured response examples, exact Pace Score formula, and UI instructions. The sections below also describe historical rollout contracts.
 
 Use the [Railway remote-development API](https://daily-pace-backend-production.up.railway.app) for frontend integration. The deployed contract is available in [Swagger](https://daily-pace-backend-production.up.railway.app/swagger) and the [OpenAPI document](https://daily-pace-backend-production.up.railway.app/openapi/v1.json).

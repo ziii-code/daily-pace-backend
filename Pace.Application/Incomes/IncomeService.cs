@@ -8,7 +8,7 @@ using Pace.Domain.Entities;
 namespace Pace.Application.Incomes;
 
 public sealed class IncomeService(ICurrentUser current, ISessionStore sessions, IIncomeStore incomes,
-    UserCalendar calendar, TimeProvider clock)
+    UserCalendar calendar, TimeProvider clock, Pace.Application.Finances.IFundingStore funding)
 {
     public async Task<IncomePage?> ListAsync(IncomeQuery query, CancellationToken token)
     {
@@ -87,8 +87,17 @@ public sealed class IncomeService(ICurrentUser current, ISessionStore sessions, 
                 return new(IncomeStatus.FutureDate);
 
             if (request.IncomeDate != income.IncomeDate &&
-                await incomes.HasActiveAllocationsAsync(owner, id, request.IncomeDate, token))
+                (await incomes.HasActiveAllocationsAsync(owner, id, request.IncomeDate, token) ||
+                 await funding.HasBudgetDependenciesAsync(owner, new("income", id), token)))
                 return new(IncomeStatus.ActiveAllocations);
+
+            if (request.Amount < income.Amount)
+            {
+                var today = calendar.LocalDateAt(now, await incomes.GetTimezoneAsync(owner, token));
+                var position = await funding.PositionAsync(owner, new("income", id), today, token);
+                if (position is { Reserved: > 0 } && request.Amount < position.Spent + position.Reserved)
+                    return new(IncomeStatus.ActiveAllocations);
+            }
 
             income.Update(new(request.CategoryId, request.Amount, request.IncomeDate, request.PaymentMethod,
                 Clean(request.Description), Clean(request.Notes),
@@ -103,7 +112,7 @@ public sealed class IncomeService(ICurrentUser current, ISessionStore sessions, 
         if (income is null)
             return new(IncomeStatus.Missing);
 
-        if (await incomes.HasActiveAllocationsAsync(owner, id, null, token))
+        if (await funding.HasDependenciesAsync(owner, new("income", id), token))
             return new(IncomeStatus.ActiveAllocations);
 
         income.Delete(now.UtcDateTime);

@@ -83,10 +83,10 @@ public static class FinancialProgress
         var month = AllowanceCalculator.MonthStart(date);
         foreach (var currency in plan.Budgets.Where(row => row.Month == month).Select(row => row.Currency).Distinct())
         {
-            var (_, revision) = AllowanceCalculator.ApplicableBudget(plan, date, currency);
+            var (budget, revision) = AllowanceCalculator.ApplicableBudget(plan, date, currency);
             if (revision?.Amount is { } amount)
                 yield return (currency, plan.Spending.Where(row => row.Date >= month && row.Date <= date &&
-                    row.Currency == currency).Sum(row => row.Amount), amount);
+                    row.Currency == currency && (budget?.IsFunded != true || row.BudgetId == budget.Id)).Sum(row => row.Amount), amount);
         }
     }
 
