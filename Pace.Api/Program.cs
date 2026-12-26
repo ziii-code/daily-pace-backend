@@ -206,6 +206,7 @@ builder.Services.AddProfilePictureStorage(builder.Configuration, builder.Environ
 builder.Services.AddEmailVerification(builder.Configuration, builder.Environment.IsDevelopment());
 builder.Services.AddPaceAuthentication(builder.Configuration);
 builder.Services.AddScoped<RegistrationService>();
+builder.Services.AddHostedService<FinancialNotificationWorker>();
 builder.Services.AddSingleton<VerificationResendQueue>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<VerificationResendQueue>());
 builder.Services.AddSingleton<PasswordResetQueue>();

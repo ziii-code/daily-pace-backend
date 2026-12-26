@@ -81,6 +81,8 @@ public static class DependencyInjection
         services.AddScoped<IExpenseStore, ExpenseStore>();
         services.AddScoped<IDashboardSnapshotStore, DashboardSnapshotStore>();
         services.AddScoped<DashboardService>();
+        services.AddScoped<IFinancialNotificationEvaluator, FinancialNotificationEvaluator>();
+        services.AddScoped<FinancialNotificationSchedule>();
         services.AddScoped<IFinancialActivityStore, FinancialActivityStore>();
         services.AddScoped<ExpenseService>();
         services.AddScoped<IIncomeStore, IncomeStore>();

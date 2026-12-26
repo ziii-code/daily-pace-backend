@@ -1,6 +1,7 @@
 using System.Globalization;
 using Pace.Application.Accounts;
 using Pace.Application.Calendar;
+using Pace.Application.Dashboard;
 using Pace.Application.Finances;
 using Pace.Domain.Entities;
 using Pace.Domain.Preferences;
@@ -8,7 +9,8 @@ using Pace.Domain.Preferences;
 namespace Pace.Application.Budgets;
 
 public sealed class SpendingPlanService(ICurrentUser current, ISessionStore sessions, ISpendingPlanStore store,
-    UserCalendar calendar, TimeProvider clock, IFundingStore funding)
+    UserCalendar calendar, TimeProvider clock, IFundingStore funding,
+    IFinancialNotificationEvaluator notifications)
 {
     public const int MaxHistoryDays = 93;
 
@@ -279,7 +281,10 @@ public sealed class SpendingPlanService(ICurrentUser current, ISessionStore sess
             if (await sessions.FindEligibleProfileAsync(owner, session, now.UtcDateTime, token) is null)
                 return new(PlanStatus.Unauthorized);
             var (_, timezone) = await store.PreferencesAsync(owner, token);
-            return await action(owner, now.UtcDateTime, calendar.LocalDateAt(now, timezone));
+            var result = await action(owner, now.UtcDateTime, calendar.LocalDateAt(now, timezone));
+            if (result.Status is PlanStatus.Ok or PlanStatus.Created)
+                await notifications.EvaluateAsync(owner, now, token);
+            return result;
         }, token) ?? new(PlanStatus.Unauthorized);
     }
 }

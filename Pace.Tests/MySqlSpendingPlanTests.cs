@@ -180,13 +180,15 @@ public sealed class MySqlSpendingPlanTests
                 expenseCategory.Id, 8m, "NGN", otherDate, "cash", null, null));
             trackedExpense.EnsureSuccessStatusCode();
             Assert.Equal(HttpStatusCode.Conflict, (await other.PostAsync(confirmation, null)).StatusCode);
-            var results = await Task.WhenAll(Enumerable.Range(0, 3).Select(async _ =>
+            Assert.Equal("daily_approaching", Assert.Single(
+                (await other.GetFromJsonAsync<FinancialNotificationPage>(notifications))!.Items).Kind);
+            Task<int[]> ConcurrentSync() => Task.WhenAll(Enumerable.Range(0, 3).Select(async _ =>
             {
                 using var response = await other.PostAsync(sync, null);
                 response.EnsureSuccessStatusCode();
                 return (await response.Content.ReadFromJsonAsync<NotificationSync>())!.Created;
             }));
-            Assert.Equal(1, results.Sum());
+            Assert.All(await ConcurrentSync(), created => Assert.Equal(0, created));
             var feed = (await other.GetFromJsonAsync<FinancialNotificationPage>(notifications + "?unreadOnly=true"))!;
             var alert = Assert.Single(feed.Items);
             Assert.Equal("daily_approaching", alert.Kind);
@@ -204,6 +206,12 @@ public sealed class MySqlSpendingPlanTests
             changed.EnsureSuccessStatusCode();
             using var suppressed = await other.PostAsync(sync, null);
             Assert.Equal(0, (await suppressed.Content.ReadFromJsonAsync<NotificationSync>())!.Created);
+            Assert.Single((await other.GetFromJsonAsync<FinancialNotificationPage>(notifications))!.Items);
+            settings.SetNotifications(settings.GetNotifications() with { NotificationsEnabled = true }, clock.GetUtcNow().UtcDateTime);
+            await db.SaveChangesAsync();
+            Assert.Equal(1, (await ConcurrentSync()).Sum());
+            Assert.Equal("daily_exceeded", Assert.Single(
+                (await other.GetFromJsonAsync<FinancialNotificationPage>(notifications + "?unreadOnly=true"))!.Items).Kind);
             await VerifyFundedBudgetAsync();
 
             var session = await db.UserSessions.AsNoTracking().SingleAsync(row => row.UserId == firstId);

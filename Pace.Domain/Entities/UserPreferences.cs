@@ -22,6 +22,11 @@ public sealed class UserPreferences
     public string Timezone { get; private set; } = RegionalPreferences.DefaultTimezone;
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
+    // Null makes a new or reconfigured account eligible on the next scheduler pass.
+    public DateTime? NextFinancialCheckUtc { get; private set; }
+
+    public void ScheduleFinancialCheck(DateTimeOffset due) => NextFinancialCheckUtc = due.UtcDateTime;
+
     public bool NotificationsEnabled { get; private set; } = true;
     public bool DailySpendingReminder { get; private set; } = true;
     public bool ApproachingLimitAlert { get; private set; } = true;
@@ -47,6 +52,7 @@ public sealed class UserPreferences
             return;
         }
 
+        NextFinancialCheckUtc = null;
         NotificationsEnabled = notifications.NotificationsEnabled;
         DailySpendingReminder = notifications.DailySpendingReminder;
         ApproachingLimitAlert = notifications.ApproachingLimitAlert;
@@ -85,6 +91,7 @@ public sealed class UserPreferences
 
         if (Currency != currency)
         {
+            NextFinancialCheckUtc = null;
             Currency = currency;
             UpdatedAt = now;
         }
@@ -99,6 +106,7 @@ public sealed class UserPreferences
 
         if (Timezone != timezone)
         {
+            NextFinancialCheckUtc = null;
             Timezone = timezone;
             UpdatedAt = now;
         }

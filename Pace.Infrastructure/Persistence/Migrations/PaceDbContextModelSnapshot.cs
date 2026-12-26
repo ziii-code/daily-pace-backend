@@ -1266,6 +1266,10 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .HasColumnType("tinyint(1)")
                         .HasDefaultValue(true);
 
+                    b.Property<DateTime?>("NextFinancialCheckUtc")
+                        .HasPrecision(6)
+                        .HasColumnType("datetime(6)");
+
                     b.Property<bool>("NotificationsEnabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("tinyint(1)")
@@ -1330,6 +1334,8 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(true);
 
                     b.HasKey("UserId");
+
+                    b.HasIndex("NotificationsEnabled", "NextFinancialCheckUtc");
 
                     b.ToTable("UserPreferences", null, t =>
                         {

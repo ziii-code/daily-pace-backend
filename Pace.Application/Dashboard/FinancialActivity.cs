@@ -10,6 +10,12 @@ public sealed record NotificationSync(int Created);
 public enum FinancialActivityStatus { Ok, Unauthorized, Missing, ExpenseExists }
 public sealed record FinancialActivityResult<T>(FinancialActivityStatus Status, T? Data = default);
 
+public interface IFinancialNotificationEvaluator
+{
+    // Called within the owner's account transaction, including any pending financial changes.
+    Task<int> EvaluateAsync(Guid owner, DateTimeOffset now, CancellationToken token);
+}
+
 public interface IFinancialActivityStore
 {
     Task<FinancialActivityResult<NoSpendConfirmation>> ConfirmAsync(Guid owner, Guid session, CancellationToken token);

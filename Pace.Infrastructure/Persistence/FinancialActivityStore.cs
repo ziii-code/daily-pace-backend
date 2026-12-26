@@ -8,7 +8,7 @@ using Pace.Domain.Entities;
 namespace Pace.Infrastructure.Persistence;
 
 internal sealed class FinancialActivityStore(PaceDbContext db, ISessionStore sessions, ISpendingPlanStore plans,
-    UserCalendar calendar, TimeProvider clock) : IFinancialActivityStore
+    UserCalendar calendar, TimeProvider clock, IFinancialNotificationEvaluator notifications) : IFinancialActivityStore
 {
     public static async Task<HashSet<DateOnly>> TrackedDatesAsync(PaceDbContext db, Guid owner, DateOnly through,
         CancellationToken token)
@@ -33,7 +33,7 @@ internal sealed class FinancialActivityStore(PaceDbContext db, ISessionStore ses
         if (days.Add(today))
         {
             db.NoSpendDays.Add(new(owner, today, now.UtcDateTime));
-            await db.SaveChangesAsync(token);
+            await notifications.EvaluateAsync(owner, now, token);
         }
 
         return new(FinancialActivityStatus.Ok, new(today, FinancialProgress.Streak(days, today)!));
@@ -71,33 +71,7 @@ internal sealed class FinancialActivityStore(PaceDbContext db, ISessionStore ses
 
     public Task<FinancialActivityResult<NotificationSync>> SyncAsync(Guid owner, Guid session, CancellationToken token) =>
         LockedAsync<NotificationSync>(owner, session, async now =>
-        {
-            var prefs = await db.UserPreferences.AsNoTracking().SingleOrDefaultAsync(row => row.UserId == owner, token);
-            if (prefs is null || !prefs.NotificationsEnabled)
-                return new(FinancialActivityStatus.Ok, new(0));
-
-            var today = calendar.LocalDateAt(now, prefs.Timezone);
-            var plan = await plans.RangeAsync(owner, today, today, token);
-            var allowance = AllowanceCalculator.Calculate(plan, today, today, prefs.Currency)[0];
-            var settings = prefs.GetNotifications();
-            DashboardStreak? streak = null;
-            if (settings.Allows(SpendingNotification.SpendingStreakReminder))
-                streak = FinancialProgress.Streak(await TrackedDatesAsync(db, owner, today, token), today);
-
-            var candidates = FinancialNotificationRules.Evaluate(owner, now.UtcDateTime, today, settings,
-                plan, allowance, streak);
-
-            var keys = candidates.Select(row => row.EventKey).ToArray();
-            if (keys.Length == 0)
-                return new(FinancialActivityStatus.Ok, new(0));
-
-            var existing = await db.FinancialNotifications.Where(row => row.UserId == owner && keys.Contains(row.EventKey))
-                .Select(row => row.EventKey).ToListAsync(token);
-            var unseen = candidates.Where(row => !existing.Contains(row.EventKey, StringComparer.Ordinal)).ToArray();
-            db.FinancialNotifications.AddRange(unseen);
-            await db.SaveChangesAsync(token);
-            return new(FinancialActivityStatus.Ok, new(unseen.Length));
-        }, token);
+            new(FinancialActivityStatus.Ok, new(await notifications.EvaluateAsync(owner, now, token))), token);
 
     private async Task<FinancialActivityResult<T>> LockedAsync<T>(Guid owner, Guid session,
         Func<DateTimeOffset, Task<FinancialActivityResult<T>>> action, CancellationToken token) =>

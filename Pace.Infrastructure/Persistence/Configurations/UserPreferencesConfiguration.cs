@@ -26,6 +26,8 @@ public sealed class UserPreferencesConfiguration : IEntityTypeConfiguration<User
             .HasDefaultValue(RegionalPreferences.DefaultTimezone);
         builder.Property(settings => settings.CreatedAt).HasPrecision(6);
         builder.Property(settings => settings.UpdatedAt).HasPrecision(6);
+        builder.Property(settings => settings.NextFinancialCheckUtc).HasPrecision(6);
+        builder.HasIndex(settings => new { settings.NotificationsEnabled, settings.NextFinancialCheckUtc });
         builder.Property(settings => settings.NotificationsEnabled).HasDefaultValue(true);
         builder.Property(settings => settings.DailySpendingReminder).HasDefaultValue(true);
         builder.Property(settings => settings.ApproachingLimitAlert).HasDefaultValue(true);

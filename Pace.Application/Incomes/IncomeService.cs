@@ -3,12 +3,14 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Pace.Application.Accounts;
 using Pace.Application.Calendar;
+using Pace.Application.Dashboard;
 using Pace.Domain.Entities;
 
 namespace Pace.Application.Incomes;
 
 public sealed class IncomeService(ICurrentUser current, ISessionStore sessions, IIncomeStore incomes,
-    UserCalendar calendar, TimeProvider clock, Pace.Application.Finances.IFundingStore funding)
+    UserCalendar calendar, TimeProvider clock, Pace.Application.Finances.IFundingStore funding,
+    IFinancialNotificationEvaluator notifications)
 {
     public async Task<IncomePage?> ListAsync(IncomeQuery query, CancellationToken token)
     {
@@ -140,8 +142,13 @@ public sealed class IncomeService(ICurrentUser current, ISessionStore sessions, 
         {
             var instant = clock.GetUtcNow();
             var now = instant.AddTicks(-(instant.Ticks % TimeSpan.TicksPerMicrosecond));
-            return await sessions.FindEligibleProfileAsync(owner, session, now.UtcDateTime, token) is null
-                ? new(IncomeStatus.Unauthorized) : await write(owner, now);
+            if (await sessions.FindEligibleProfileAsync(owner, session, now.UtcDateTime, token) is null)
+                return new(IncomeStatus.Unauthorized);
+
+            var result = await write(owner, now);
+            if (result.Status is IncomeStatus.Success or IncomeStatus.Created)
+                await notifications.EvaluateAsync(owner, now, token);
+            return result;
         }, token) ?? new(IncomeStatus.Unauthorized);
     }
 
