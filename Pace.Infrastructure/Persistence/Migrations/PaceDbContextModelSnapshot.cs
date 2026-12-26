@@ -622,6 +622,9 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .HasPrecision(6)
                         .HasColumnType("datetime(6)");
 
+                    b.Property<Guid?>("ReminderId")
+                        .HasColumnType("char(36)");
+
                     b.Property<Guid?>("SavingsPlanId")
                         .HasColumnType("char(36)");
 
@@ -937,6 +940,125 @@ namespace Pace.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_PasswordReset_Grant", "((`GrantDigest` IS NULL) = (`CodeUsedAt` IS NULL)) AND\n((`GrantExpiresAt` IS NULL) = (`CodeUsedAt` IS NULL)) AND\n(`GrantExpiresAt` IS NULL OR `GrantExpiresAt` > `CodeUsedAt`) AND\n(`GrantUsedAt` IS NULL OR `GrantDigest` IS NOT NULL)");
                         });
+                });
+
+            modelBuilder.Entity("Pace.Domain.Entities.PersonalReminder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("LeadMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<TimeSpan>("LocalTime")
+                        .HasColumnType("time");
+
+                    b.Property<DateTime>("Occurrence")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("OccurrenceId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Recurrence")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("varchar(10)");
+
+                    b.Property<DateTime>("StartDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Timezone")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("varchar(160)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "CompletedAt", "Occurrence");
+
+                    b.ToTable("PersonalReminders");
+                });
+
+            modelBuilder.Entity("Pace.Domain.Entities.PushDelivery", b =>
+                {
+                    b.Property<Guid>("NotificationId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("AvailableAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid?>("Lease")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("NotificationId", "DeviceId");
+
+                    b.HasIndex("AvailableAt");
+
+                    b.HasIndex("DeviceId");
+
+                    b.ToTable("PushDeliveries");
+                });
+
+            modelBuilder.Entity("Pace.Domain.Entities.PushDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Auth")
+                        .IsRequired()
+                        .HasMaxLength(22)
+                        .HasColumnType("varchar(22)");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("varchar(2048)");
+
+                    b.Property<string>("EndpointHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("PublicKey")
+                        .IsRequired()
+                        .HasMaxLength(87)
+                        .HasColumnType("varchar(87)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EndpointHash")
+                        .IsUnique();
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("PushDevices");
                 });
 
             modelBuilder.Entity("Pace.Domain.Entities.RefreshToken", b =>
@@ -1527,6 +1649,39 @@ namespace Pace.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Pace.Domain.Entities.PasswordResetChallenge", b =>
+                {
+                    b.HasOne("Pace.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Pace.Domain.Entities.PersonalReminder", b =>
+                {
+                    b.HasOne("Pace.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Pace.Domain.Entities.PushDelivery", b =>
+                {
+                    b.HasOne("Pace.Domain.Entities.PushDevice", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Pace.Domain.Entities.FinancialNotification", null)
+                        .WithMany()
+                        .HasForeignKey("NotificationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Pace.Domain.Entities.PushDevice", b =>
                 {
                     b.HasOne("Pace.Domain.Entities.User", null)
                         .WithMany()

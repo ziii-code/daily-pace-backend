@@ -207,6 +207,7 @@ builder.Services.AddEmailVerification(builder.Configuration, builder.Environment
 builder.Services.AddPaceAuthentication(builder.Configuration);
 builder.Services.AddScoped<RegistrationService>();
 builder.Services.AddHostedService<FinancialNotificationWorker>();
+builder.Services.AddHostedService<PushWorker>();
 builder.Services.AddSingleton<VerificationResendQueue>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<VerificationResendQueue>());
 builder.Services.AddSingleton<PasswordResetQueue>();

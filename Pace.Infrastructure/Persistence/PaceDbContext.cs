@@ -29,6 +29,34 @@ public class PaceDbContext : DbContext
     public DbSet<NoSpendDay> NoSpendDays => Set<NoSpendDay>();
     public DbSet<FinancialNotification> FinancialNotifications => Set<FinancialNotification>();
 
+    public DbSet<PersonalReminder> PersonalReminders => Set<PersonalReminder>();
+    public DbSet<PushDevice> PushDevices => Set<PushDevice>();
+    public DbSet<PushDelivery> PushDeliveries => Set<PushDelivery>();
+
+    // Persist the inbox event and one job per current device in the same transaction.
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        var added = ChangeTracker.Entries<FinancialNotification>()
+            .Where(e => e.State == EntityState.Added).Select(e => e.Entity).ToArray();
+        foreach (var group in added.GroupBy(n => n.UserId))
+        {
+            var owner = group.Key;
+            var devices = await PushDevices.AsNoTracking().Where(d => d.UserId == owner)
+                .Select(d => new { d.Id, d.ExpiresAt }).ToListAsync(cancellationToken);
+            foreach (var notification in group)
+            foreach (var device in devices)
+            {
+                if (device.ExpiresAt <= notification.CreatedAt)
+                    continue;
+                PushDeliveries.Add(new PushDelivery
+                {
+                    NotificationId = notification.Id, DeviceId = device.Id, AvailableAt = notification.CreatedAt
+                });
+            }
+        }
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

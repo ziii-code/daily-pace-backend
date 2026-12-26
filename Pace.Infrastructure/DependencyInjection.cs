@@ -14,6 +14,7 @@ using Pace.Application.Finances;
 using Pace.Infrastructure.Email;
 using Pace.Infrastructure.Persistence;
 using Pace.Infrastructure.Security;
+using Pace.Infrastructure.Push;
 
 namespace Pace.Infrastructure;
 
@@ -83,6 +84,10 @@ public static class DependencyInjection
         services.AddScoped<DashboardService>();
         services.AddScoped<IFinancialNotificationEvaluator, FinancialNotificationEvaluator>();
         services.AddScoped<FinancialNotificationSchedule>();
+        services.AddSingleton<PushSettings>();
+        services.AddScoped<PushDispatcher>();
+        services.AddHttpClient<IPushSender, WebPushSender>(client => client.Timeout = TimeSpan.FromSeconds(15))
+            .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(PushEndpoint.Handler);
         services.AddScoped<IFinancialActivityStore, FinancialActivityStore>();
         services.AddScoped<ExpenseService>();
         services.AddScoped<IIncomeStore, IncomeStore>();

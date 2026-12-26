@@ -15,7 +15,9 @@ public sealed class FinancialNotificationSchedule(PaceDbContext db, ISessionStor
         var now = clock.GetUtcNow().UtcDateTime;
         return (from prefs in db.UserPreferences
                 join user in db.Users on prefs.UserId equals user.Id
-                where user.IsActive && user.IsEmailVerified && prefs.NotificationsEnabled &&
+                where user.IsActive && user.IsEmailVerified &&
+                    (prefs.NotificationsEnabled || (prefs.PersonalRemindersEnabled &&
+                        db.PersonalReminders.Any(r => r.UserId == prefs.UserId && r.CompletedAt == null))) &&
                     (prefs.NextFinancialCheckUtc == null || prefs.NextFinancialCheckUtc <= now)
                 orderby prefs.NextFinancialCheckUtc, prefs.UserId
                 select prefs.UserId).Take(BatchSize).ToListAsync(token);
@@ -31,12 +33,24 @@ public sealed class FinancialNotificationSchedule(PaceDbContext db, ISessionStor
 
             var prefs = await db.UserPreferences.FindAsync([owner], token);
             var now = clock.GetUtcNow();
-            if (prefs is null || !prefs.NotificationsEnabled || prefs.NextFinancialCheckUtc > now.UtcDateTime)
+            if (prefs is null || prefs.NextFinancialCheckUtc > now.UtcDateTime)
                 return null;
 
-            var created = await evaluator.EvaluateAsync(owner, now, token);
-            var scheduled = new ScheduledNotifications(db, calendar);
-            return new(created + await scheduled.GenerateAsync(prefs, now, token));
+            var created = 0;
+            if (prefs.NotificationsEnabled)
+            {
+                created = await evaluator.EvaluateAsync(owner, now, token);
+                created += await new ScheduledNotifications(db, calendar).GenerateAsync(prefs, now, token);
+            }
+            else
+            {
+                if (!prefs.PersonalRemindersEnabled ||
+                    !await db.PersonalReminders.AnyAsync(r => r.UserId == owner && r.CompletedAt == null, token))
+                    return null;
+                prefs.ScheduleFinancialCheck(now.AddDays(1));
+            }
+            created += await new PersonalReminderSchedule(db, calendar).GenerateAsync(prefs, now, token);
+            return new(created);
         }, token);
         return result is not null;
     }
@@ -44,7 +58,7 @@ public sealed class FinancialNotificationSchedule(PaceDbContext db, ISessionStor
     public Task RetryLaterAsync(Guid owner, CancellationToken token)
     {
         var now = clock.GetUtcNow().UtcDateTime;
-        return db.UserPreferences.Where(p => p.UserId == owner && p.NotificationsEnabled &&
+        return db.UserPreferences.Where(p => p.UserId == owner && (p.NotificationsEnabled || p.PersonalRemindersEnabled) &&
                 (p.NextFinancialCheckUtc == null || p.NextFinancialCheckUtc <= now))
             .ExecuteUpdateAsync(update => update.SetProperty(p => p.NextFinancialCheckUtc, now.AddMinutes(5)), token);
     }

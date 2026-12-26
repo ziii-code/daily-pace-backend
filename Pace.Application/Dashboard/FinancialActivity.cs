@@ -2,7 +2,18 @@ namespace Pace.Application.Dashboard;
 
 public sealed record NoSpendConfirmation(DateOnly Date, DashboardStreak Streak);
 public sealed record FinancialNotificationItem(Guid Id, string Kind, DateOnly PeriodDate, string? Currency,
-    int? Milestone, DateTime CreatedAt, DateTime? ReadAt, Guid? SavingsPlanId = null, Pace.Domain.Entities.NotificationSummary? Summary = null);
+    int? Milestone, DateTime CreatedAt, DateTime? ReadAt, Guid? SavingsPlanId = null, Pace.Domain.Entities.NotificationSummary? Summary = null,
+    Guid? ReminderId = null)
+{
+    public string DeepLink => NotificationLinks.For(Id, ReminderId, SavingsPlanId);
+}
+
+public static class NotificationLinks
+{
+    public static string For(Guid notification, Guid? reminder, Guid? savings) =>
+        reminder.HasValue ? $"/reminders/{reminder:D}" :
+        savings.HasValue ? $"/savings/plans/{savings:D}" : $"/notifications/{notification:D}";
+}
 public sealed record FinancialNotificationPage(IReadOnlyList<FinancialNotificationItem> Items, int Page, int PageSize,
     bool HasMore);
 public sealed record NotificationSync(int Created);

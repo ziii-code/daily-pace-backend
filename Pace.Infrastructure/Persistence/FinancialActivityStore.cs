@@ -54,7 +54,7 @@ internal sealed class FinancialActivityStore(PaceDbContext db, ISessionStore ses
             .Select(row => new FinancialNotificationItem(row.Id, row.Kind, row.PeriodDate, row.Currency, row.Milestone,
                 DateTime.SpecifyKind(row.CreatedAt, DateTimeKind.Utc),
                 row.ReadAt == null ? null : DateTime.SpecifyKind(row.ReadAt.Value, DateTimeKind.Utc),
-                row.SavingsPlanId, row.Summary)).ToListAsync(token);
+                row.SavingsPlanId, row.Summary, row.ReminderId)).ToListAsync(token);
         return new(FinancialActivityStatus.Ok, new(items.Take(pageSize).ToArray(), page, pageSize, items.Count > pageSize));
     }, token);
 

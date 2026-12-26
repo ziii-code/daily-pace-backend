@@ -19,6 +19,7 @@ public sealed class FinancialNotification(
     public string? Currency { get; private set; } = currency;
     public int? Milestone { get; private set; } = milestone;
     public DateTime CreatedAt { get; private set; } = createdAt;
+    public Guid? ReminderId { get; init; }
     public Guid? SavingsPlanId { get; init; }
     public NotificationSummary? Summary { get; private set; }
     public void SetSummary(NotificationSummary summary) => Summary ??= summary;
