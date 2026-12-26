@@ -27,6 +27,19 @@ public sealed class UserPreferences
 
     public void ScheduleFinancialCheck(DateTimeOffset due) => NextFinancialCheckUtc = due.UtcDateTime;
 
+    public NotificationSchedule? Schedule { get; private set; }
+
+    public void SetSchedule(NotificationSchedule schedule, DateTime now)
+    {
+        if ((Schedule ?? new NotificationSchedule()) == schedule)
+            return;
+        Schedule = schedule;
+        UpdatedAt = now;
+        RequestFinancialCheck();
+    }
+
+    public void RequestFinancialCheck() => NextFinancialCheckUtc = null;
+
     public bool NotificationsEnabled { get; private set; } = true;
     public bool DailySpendingReminder { get; private set; } = true;
     public bool ApproachingLimitAlert { get; private set; } = true;

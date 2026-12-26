@@ -622,6 +622,12 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .HasPrecision(6)
                         .HasColumnType("datetime(6)");
 
+                    b.Property<Guid?>("SavingsPlanId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Summary")
+                        .HasColumnType("longtext");
+
                     b.Property<Guid>("UserId")
                         .HasColumnType("char(36)");
 
@@ -1299,6 +1305,9 @@ namespace Pace.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("tinyint(1)")
                         .HasDefaultValue(true);
+
+                    b.Property<string>("Schedule")
+                        .HasColumnType("longtext");
 
                     b.Property<bool>("SpendingStreakReminder")
                         .ValueGeneratedOnAdd()

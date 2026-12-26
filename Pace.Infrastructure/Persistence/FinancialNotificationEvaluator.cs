@@ -19,7 +19,6 @@ internal sealed class FinancialNotificationEvaluator(PaceDbContext db, ISpending
             return 0;
 
         var today = calendar.LocalDateAt(now, prefs.Timezone);
-        prefs.ScheduleFinancialCheck(calendar.LocalDay(today, prefs.Timezone).EndExclusive);
         var plan = await plans.RangeAsync(owner, today, today, token);
         var allowance = AllowanceCalculator.Calculate(plan, today, today, prefs.Currency)[0];
         var settings = prefs.GetNotifications();

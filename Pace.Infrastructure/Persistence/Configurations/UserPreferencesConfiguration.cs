@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Pace.Domain.Entities;
@@ -26,6 +27,9 @@ public sealed class UserPreferencesConfiguration : IEntityTypeConfiguration<User
             .HasDefaultValue(RegionalPreferences.DefaultTimezone);
         builder.Property(settings => settings.CreatedAt).HasPrecision(6);
         builder.Property(settings => settings.UpdatedAt).HasPrecision(6);
+        builder.Property(row => row.Schedule).HasColumnType("longtext").HasConversion(
+            value => JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),
+            json => JsonSerializer.Deserialize<NotificationSchedule>(json, (JsonSerializerOptions?)null));
         builder.Property(settings => settings.NextFinancialCheckUtc).HasPrecision(6);
         builder.HasIndex(settings => new { settings.NotificationsEnabled, settings.NextFinancialCheckUtc });
         builder.Property(settings => settings.NotificationsEnabled).HasDefaultValue(true);

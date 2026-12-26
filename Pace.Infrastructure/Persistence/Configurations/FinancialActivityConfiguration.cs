@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Pace.Domain.Entities;
@@ -28,6 +29,9 @@ public sealed class FinancialNotificationConfiguration : IEntityTypeConfiguratio
         builder.Property(row => row.PeriodDate).HasColumnType("date")
             .HasConversion(value => value.ToDateTime(TimeOnly.MinValue), value => DateOnly.FromDateTime(value));
         builder.Property(row => row.CreatedAt).HasPrecision(6);
+        builder.Property(row => row.Summary).HasColumnType("longtext").HasConversion(
+            value => JsonSerializer.Serialize(value, (JsonSerializerOptions?)null),
+            json => JsonSerializer.Deserialize<NotificationSummary>(json, (JsonSerializerOptions?)null));
         builder.Property(row => row.ReadAt).HasPrecision(6);
         builder.HasIndex(row => new { row.UserId, row.EventKey }).IsUnique();
         builder.HasIndex(row => new { row.UserId, row.CreatedAt, row.Id });

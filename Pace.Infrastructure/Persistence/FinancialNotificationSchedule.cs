@@ -1,11 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Pace.Application.Accounts;
 using Pace.Application.Dashboard;
+using Pace.Application.Calendar;
 
 namespace Pace.Infrastructure.Persistence;
 
 public sealed class FinancialNotificationSchedule(PaceDbContext db, ISessionStore sessions,
-    IFinancialNotificationEvaluator evaluator, TimeProvider clock)
+    IFinancialNotificationEvaluator evaluator, TimeProvider clock, UserCalendar calendar)
 {
     public const int BatchSize = 64;
 
@@ -33,7 +34,9 @@ public sealed class FinancialNotificationSchedule(PaceDbContext db, ISessionStor
             if (prefs is null || !prefs.NotificationsEnabled || prefs.NextFinancialCheckUtc > now.UtcDateTime)
                 return null;
 
-            return new(await evaluator.EvaluateAsync(owner, now, token));
+            var created = await evaluator.EvaluateAsync(owner, now, token);
+            var scheduled = new ScheduledNotifications(db, calendar);
+            return new(created + await scheduled.GenerateAsync(prefs, now, token));
         }, token);
         return result is not null;
     }

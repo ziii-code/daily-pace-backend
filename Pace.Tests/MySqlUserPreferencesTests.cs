@@ -223,6 +223,14 @@ public sealed class MySqlUserPreferencesTests
             Assert.Equal("NGN", (await ReadSettings(other.Id)).Currency);
             Assert.Equal("Africa/Lagos", (await ReadSettings(other.Id)).Timezone);
 
+            var scheduleUrl = $"{Route}/notifications/schedule";
+            var custom = new NotificationSchedule { IncomeTime = "11:15", ExpenseReminder = false, WeeklyTime = "18:30" };
+            Assert.Equal(HttpStatusCode.BadRequest,
+                (await client.PutAsJsonAsync(scheduleUrl, custom with { IncomeTime = "24:30" })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(scheduleUrl, custom)).StatusCode);
+            Assert.Equal(custom, (await Get()).Schedule);
+            Assert.Null((await ReadSettings(other.Id)).Schedule);
+
             var saved = await ReadUser(owner.Id);
             Assert.Equal(original.FirstName, saved.FirstName);
             Assert.Equal(original.LastName, saved.LastName);

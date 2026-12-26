@@ -100,8 +100,36 @@ internal sealed class SavingsStore(PaceDbContext db) : ISavingsStore
 
     public async Task<bool> RemindersAllowedAsync(Guid owner, CancellationToken token) =>
         await db.UserPreferences.Where(row => row.UserId == owner)
-            .Select(row => (bool?)(row.NotificationsEnabled && row.SavingsGoalReminder))
-            .SingleOrDefaultAsync(token) ?? false;
+            .Where(row => row.NotificationsEnabled && row.SavingsGoalReminder)
+            .Select(row => new { row.Schedule }).SingleOrDefaultAsync(token) is { } prefs &&
+            (prefs.Schedule?.SavingsContributionReminder ?? true);
+
+    public async Task PlanChangedAsync(SavingsPlan plan, (decimal Previous, decimal Saved)? progress, DateOnly today,
+        DateTimeOffset now, CancellationToken token)
+    {
+        var prefs = await db.UserPreferences.FindAsync([plan.UserId], token);
+        if (prefs is not { NotificationsEnabled: true, SavingsGoalReminder: true })
+            return;
+
+        prefs.RequestFinancialCheck();
+        if (plan.TargetAmount is not { } target || progress is not (var previous, var saved) || saved <= previous)
+            return;
+
+        var schedule = prefs.Schedule ?? new();
+        // Contributions are append-only and serialized by the account lock. Only emit crossings.
+        foreach (var percent in new[] { 25, 50, 75, 100 })
+        {
+            var threshold = target * percent / 100m;
+            if (previous >= threshold || saved < threshold ||
+                !(percent == 100 ? schedule.SavingsCompletion : schedule.SavingsMilestones))
+                continue;
+
+            var kind = percent == 100 ? "savings_completed" : "savings_milestone";
+            var key = FormattableString.Invariant($"sm:{plan.Id:N}:{percent}");
+            db.FinancialNotifications.Add(new(Guid.NewGuid(), plan.UserId, kind, key, today, plan.Currency,
+                percent, now.UtcDateTime) { SavingsPlanId = plan.Id });
+        }
+    }
 
     public void Add(SavingsPlan plan) => db.SavingsPlans.Add(plan);
     public void Add(SavingsContribution contribution) => db.SavingsContributions.Add(contribution);

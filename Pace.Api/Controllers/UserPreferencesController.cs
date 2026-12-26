@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Pace.Application.Accounts;
+using Pace.Domain.Entities;
 
 namespace Pace.Api.Controllers;
 
@@ -51,6 +52,16 @@ public sealed class UserPreferencesController(UserPreferencesService preferences
         UpdateNotificationPreferencesRequest request, CancellationToken cancellationToken)
     {
         var result = await preferences.SetNotificationsAsync(request, cancellationToken);
+        return result is null ? Unauthorized() : Ok(result);
+    }
+
+    [HttpPut("notifications/schedule")]
+    [EndpointSummary("Replace local notification times and individual reminder switches")]
+    [EndpointDescription("Use HH:mm in the account time zone. Omitted fields revert to defaults. Weekly reports run Sunday. Daily spending controls expense reminders. Savings goal reminders control the savings group. Set each plan's contribution time on the savings plan.")]
+    public async Task<ActionResult<FullPreferencesResponse>> UpdateSchedule(
+        NotificationSchedule schedule, CancellationToken token)
+    {
+        var result = await preferences.SetScheduleAsync(schedule, token);
         return result is null ? Unauthorized() : Ok(result);
     }
 

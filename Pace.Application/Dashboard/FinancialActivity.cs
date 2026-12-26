@@ -2,7 +2,7 @@ namespace Pace.Application.Dashboard;
 
 public sealed record NoSpendConfirmation(DateOnly Date, DashboardStreak Streak);
 public sealed record FinancialNotificationItem(Guid Id, string Kind, DateOnly PeriodDate, string? Currency,
-    int? Milestone, DateTime CreatedAt, DateTime? ReadAt);
+    int? Milestone, DateTime CreatedAt, DateTime? ReadAt, Guid? SavingsPlanId = null, Pace.Domain.Entities.NotificationSummary? Summary = null);
 public sealed record FinancialNotificationPage(IReadOnlyList<FinancialNotificationItem> Items, int Page, int PageSize,
     bool HasMore);
 public sealed record NotificationSync(int Created);

@@ -51,6 +51,8 @@ public sealed record SavingsResult<T>(SavingsStatus Status, T? Data = default, s
 
 public interface ISavingsStore
 {
+    Task PlanChangedAsync(SavingsPlan plan, (decimal Previous, decimal Saved)? progress, DateOnly today, DateTimeOffset now,
+        CancellationToken token);
     Task<SavingsPlan?> FindPlanAsync(Guid owner, Guid id, CancellationToken token);
     Task<SavingsPlan?> FindPlanSubmissionAsync(Guid owner, Guid submission, CancellationToken token);
     Task<SavingsContribution?> FindContributionSubmissionAsync(Guid owner, Guid submission, CancellationToken token);

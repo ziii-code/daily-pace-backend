@@ -141,6 +141,11 @@ public sealed class MySqlSavingsTests
                 ClientSubmissionId = Guid.NewGuid(), TargetDate = null, ExpectedContributionAmount = null
             });
             Assert.Null(undated.SuggestedContribution);
+            var inbox = (await Get<FinancialNotificationPage>(jwt, "/api/notifications")).Items;
+            Assert.Equal(new int?[] { 25, 50 }, inbox.Where(n => n.SavingsPlanId == plan.Id)
+                .Select(n => n.Milestone).Order());
+            Assert.Single(inbox, n => n.SavingsPlanId == baseline.Id && n.Kind == "savings_completed");
+            Assert.Empty((await Get<FinancialNotificationPage>(outsider, "/api/notifications")).Items);
             var maximum = await Create<SavingsPlanResponse>(jwt, Plans, request with
             {
                 ClientSubmissionId = Guid.NewGuid(), Type = "general", Currency = "ZAR", TargetAmount = null,
@@ -176,6 +181,8 @@ public sealed class MySqlSavingsTests
             Assert.True(suppressed.Enabled);
             Assert.False(suppressed.AllowedByPreferences);
             Assert.False(suppressed.EligibleNow);
+            preferences.SetNotifications(preferences.GetNotifications() with { SavingsGoalReminder = true }, clock.GetUtcNow().UtcDateTime);
+            await db.SaveChangesAsync();
 
             clock.Advance(TimeSpan.FromDays(2));
             Assert.Equal("overdue", (await Get<SavingsPlanResponse>(jwt, path)).Status);
@@ -188,6 +195,10 @@ public sealed class MySqlSavingsTests
             Assert.Null(completed.Reminder.DueAt);
             using var replay = await tab.PostAsJsonAsync(contributions, late);
             Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+            var progress = (await Get<FinancialNotificationPage>(jwt, "/api/notifications")).Items
+                .Where(n => n.SavingsPlanId == plan.Id).ToArray();
+            Assert.Single(progress, n => n.Kind == "savings_completed");
+            Assert.Equal(new int?[] { 25, 50, 75, 100 }, progress.Select(n => n.Milestone).Order());
             using var finished = await jwt.PostAsJsonAsync(contributions, late with { ClientSubmissionId = Guid.NewGuid() });
             Assert.Equal(HttpStatusCode.Conflict, finished.StatusCode);
             var saved = await Get<FinancialPage<SavingsPlanResponse>>(jwt, Plans + "?status=completed_late&currency=NGN");
@@ -237,6 +248,7 @@ public sealed class MySqlSavingsTests
         {
             foreach (var account in accounts)
             {
+                await db.FinancialNotifications.Where(row => row.UserId == account.Id).ExecuteDeleteAsync();
                 await db.SavingsContributions.Where(row => row.UserId == account.Id).ExecuteDeleteAsync();
                 await db.SavingsPlans.Where(row => row.UserId == account.Id).ExecuteDeleteAsync();
                 await db.Users.Where(row => row.Id == account.Id).ExecuteDeleteAsync();

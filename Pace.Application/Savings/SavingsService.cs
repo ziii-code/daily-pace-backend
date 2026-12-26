@@ -48,6 +48,7 @@ public sealed class SavingsService(ISavingsStore store, ISpendingPlanStore snaps
                 request.TargetAmount, request.TargetDate, request.ExpectedContributionAmount, request.StartDate,
                 request.Frequency, initial, reminder, scope.Now.UtcDateTime);
             store.Add(plan);
+            await store.PlanChangedAsync(plan, (0, initial), scope.Today, scope.Now, token);
             await snapshots.SaveAsync(token);
             return new(SavingsStatus.Created, await DescribeAsync(plan, new(0m, 0, null), scope, token));
         }, token);
@@ -105,6 +106,7 @@ public sealed class SavingsService(ISavingsStore store, ISpendingPlanStore snaps
         var contribution = new SavingsContribution(plan, request.ClientSubmissionId, digest, request.Amount,
             request.ContributionDate, notes, scope.Now.UtcDateTime);
         store.Add(contribution);
+        await store.PlanChangedAsync(plan, (saved - request.Amount, saved), scope.Today, scope.Now, token);
         return new(SavingsStatus.Created, SavingsResponses.Contribution(contribution));
     }, token);
 
@@ -164,6 +166,7 @@ public sealed class SavingsService(ISavingsStore store, ISpendingPlanStore snaps
         if (request.ReminderTime is null || !TryReminder(request.ReminderTime, out var time))
             return Invalid<SavingsReminder>("Use local 24-hour time in HH:mm format.");
         plan.ConfigureReminder(time);
+        await store.PlanChangedAsync(plan, null, scope.Today, scope.Now, token);
         return new(SavingsStatus.Ok, await ReminderAsync(plan, scope, await store.RemindersAllowedAsync(scope.Owner, token), token));
     }, token);
 
