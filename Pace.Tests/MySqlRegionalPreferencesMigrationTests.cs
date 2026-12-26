@@ -111,6 +111,25 @@ public sealed class MySqlRegionalPreferencesMigrationTests
                 INSERT INTO UserSessions (Id, UserId, CreatedAt, ExpiresAt, LastActivityAt)
                 VALUES ({existingSession}, {id}, {created}, {expiry}, {created})
                 """);
+            // Exercise each Batch 7 boundary independently on a populated pre-Batch-7 schema.
+            const string before = "20261216154121_AddSavingsManagement";
+            const string checks = "20261226160000_ScheduleFinancialChecks";
+            const string scheduled = "20261226170000_AddScheduledNotifications";
+            const string push = "20261226180000_PersonalRemindersAndWebPush";
+            await migrator.MigrateAsync(before);
+            Assert.Equal(new[] { checks, scheduled, push }, await database.Database.GetPendingMigrationsAsync());
+            await migrator.MigrateAsync(checks);
+            Assert.Null(await database.UserPreferences.Select(p => p.NextFinancialCheckUtc).SingleAsync());
+            await migrator.MigrateAsync(scheduled);
+            Assert.Null(await database.UserPreferences.Select(p => p.Schedule).SingleAsync());
+            Assert.Empty(await database.FinancialNotifications.Select(n => new { n.Summary, n.SavingsPlanId }).ToListAsync());
+            await migrator.MigrateAsync(push);
+            Assert.Empty(await database.PersonalReminders.ToListAsync());
+            Assert.Empty(await database.PushDevices.ToListAsync());
+            Assert.Empty(await database.PushDeliveries.ToListAsync());
+            Assert.Empty(await database.FinancialNotifications.Select(n => n.ReminderId).ToListAsync());
+            await migrator.MigrateAsync(before);
+            Assert.Equal(new[] { checks, scheduled, push }, await database.Database.GetPendingMigrationsAsync());
             await migrator.MigrateAsync();
             Assert.Null((await database.UserSessions.AsNoTracking().SingleAsync(row => row.Id == existingSession)).BrowserCredentialHash);
             var browserDigest = new byte[32];

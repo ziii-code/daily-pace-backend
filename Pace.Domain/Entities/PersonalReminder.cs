@@ -24,7 +24,9 @@ public sealed class PersonalReminder
         if (StartDate == date && LocalTime == time && Timezone == timezone && Recurrence == recurrence)
             return;
 
-        StartDate = Occurrence = date;
+        // A wall-clock edit must not rewind completed periods to the original start date.
+        if (StartDate != date || Recurrence != recurrence)
+            StartDate = Occurrence = date;
         LocalTime = time;
         Timezone = timezone;
         Recurrence = recurrence;
@@ -65,9 +67,9 @@ public sealed class PersonalReminder
         OccurrenceId = Guid.NewGuid();
     }
 
-    public void Complete(DateTime now, DateOnly localDate)
+    public void Complete(DateTime now, DateOnly dueThrough)
     {
-        if (NextAfter(localDate > Occurrence ? localDate : Occurrence) is { } next)
+        if (NextAfter(dueThrough > Occurrence ? dueThrough : Occurrence) is { } next)
             Advance(next);
         else
             CompletedAt ??= now;

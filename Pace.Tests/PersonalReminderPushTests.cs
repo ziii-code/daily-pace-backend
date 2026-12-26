@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 using MySql.Data.MySqlClient;
 using Pace.Api.Authentication;
 using Pace.Api.Controllers;
@@ -49,6 +50,30 @@ public sealed class PersonalReminderPushTests
         Assert.Equal(new DateOnly(2028, 2, 29), row.LatestOnOrBefore(new(2028, 3, 1)));
     }
 
+    [Fact]
+    public void Changing_time_or_zone_does_not_reopen_a_completed_recurring_period()
+    {
+        var row = new PersonalReminder(Guid.NewGuid());
+        var start = new DateOnly(2026, 1, 31);
+        row.Configure("test", start, new(9, 0), "Africa/Lagos", "monthly", 30);
+        row.Complete(DateTime.UtcNow, start);
+        row.Configure("test", start, new(11, 0), "America/New_York", "monthly", 30);
+        Assert.Equal(new DateOnly(2026, 2, 28), row.Occurrence);
+    }
+
+    [Fact]
+    public void Malformed_or_mismatched_vapid_keys_do_not_enable_push()
+    {
+        var config = new ConfigurationManager();
+        var keys = Keys();
+        config["WebPush:PublicKey"] = keys.Public;
+        config["WebPush:PrivateKey"] = Keys().Private;
+        config["WebPush:Subject"] = "mailto:test@example.invalid";
+        Assert.False(new PushSettings(config).Enabled);
+        config["WebPush:PrivateKey"] = new string('!', 43);
+        Assert.False(new PushSettings(config).Enabled);
+    }
+
     private static (string Public, string Private) Keys()
     {
         using var ec = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -70,7 +95,10 @@ public sealed class PersonalReminderPushTests
             Requests.Add(path);
             var status = path.EndsWith("expired") ? HttpStatusCode.Gone :
                 Requests.Count(p => p == path) == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.Created;
-            return new HttpResponseMessage(status) { Content = new StringContent("") };
+            var response = new HttpResponseMessage(status) { Content = new StringContent("") };
+            if (status == HttpStatusCode.ServiceUnavailable)
+                response.Headers.RetryAfter = new(TimeSpan.FromMinutes(3));
+            return response;
         }
     }
 
@@ -185,9 +213,12 @@ public sealed class PersonalReminderPushTests
             Assert.Single((await client.GetFromJsonAsync<FinancialNotificationPage>("/api/notifications"))!.Items);
             clock.Advance(TimeSpan.FromMinutes(1));
             await Drain();
+            Assert.Equal(2, provider.Requests.Count);
+            clock.Advance(TimeSpan.FromMinutes(2));
+            await Drain();
             Assert.Equal(3, provider.Requests.Count);
             Assert.Empty(await jobs.ToListAsync());
-            clock.Advance(TimeSpan.FromMinutes(19));
+            clock.Advance(TimeSpan.FromMinutes(17));
             Assert.True(await schedule.RunDueAsync(owner, default));
             Assert.Contains((await client.GetFromJsonAsync<FinancialNotificationPage>("/api/notifications"))!.Items,
                 n => n.Kind == "personal_overdue");
@@ -196,10 +227,16 @@ public sealed class PersonalReminderPushTests
             Assert.Equal(3, provider.Requests.Count);
             (await client.DeleteAsync(path)).EnsureSuccessStatusCode();
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
-            using var recurring = await client.PostAsJsonAsync(reminders, input with { Recurrence = "weekly" });
+            // Last week's overdue occurrence is still shown at 01:20, before today's 09:00 reminder.
+            using var recurring = await client.PostAsJsonAsync(reminders, input with
+            {
+                Recurrence = "weekly", Date = input.Date.AddDays(-7), Time = "09:00"
+            });
             var occurrence = (await recurring.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("occurrenceId").GetGuid();
             var complete = recurring.Headers.Location!.AbsolutePath + "/complete?occurrenceId=" + occurrence;
-            (await client.PutAsync(complete, null)).EnsureSuccessStatusCode();
+            using var advanced = await client.PutAsync(complete, null);
+            advanced.EnsureSuccessStatusCode();
+            Assert.Equal("2026-12-10", (await advanced.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("occurrence").GetString());
             Assert.Equal(HttpStatusCode.Conflict, (await client.PutAsync(complete, null)).StatusCode);
 
             // A preference change after enqueue cancels delivery without removing the inbox item.

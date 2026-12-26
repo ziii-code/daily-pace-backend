@@ -116,3 +116,49 @@ docker build -t daily-pace-api:railway-local .
 Use the existing isolated MySQL test configuration for DB-writing integration tests. For a local container smoke test, supply the runtime variables from a private environment, attach a disposable uploads volume and publish the chosen `PORT` on loopback. Probe `/health/live` and `/health/ready`. In a remote development environment with trusted HTTPS and Swagger enabled, open `https://<api-host>/swagger`.
 
 For a custom local upload path, place it outside the repository or under the ignored repository-root `.local/` directory. Keep the tracked base and Development appsettings free of secrets. Use .NET User Secrets or an ignored `appsettings.Local.json` loaded explicitly by the local environment, and keep any `.env.example` limited to placeholders.
+
+## Batch 7 notification workers and Web Push
+
+Run the controlled migration job above before starting the updated API. Check the following history entries in order.
+
+| Migration | Operational effect |
+| --- | --- |
+| `20261226160000_ScheduleFinancialChecks` | Adds and indexes the next UTC evaluation on user preferences. |
+| `20261226170000_AddScheduledNotifications` | Adds schedule settings, summary snapshots and savings plan references. Resets enabled accounts for a fresh check. |
+| `20261226180000_PersonalRemindersAndWebPush` | Adds personal reminders, inbox reminder references, devices and durable delivery jobs. |
+
+Allow time for the initial backlog. Keep the API running continuously with database connectivity. The scheduler cannot run while the process sleeps. An overdue check evaluates current conditions and can skip elapsed windows. Back up before rollback. Downgrading can discard reminder, device, queue and schedule data.
+
+### Worker configuration
+
+Both workers run inside the API through `AddHostedService`. There is no separate cron command, worker port, interval variable or enable flag. Keep the single replica recommended above. Do not start a second copy of the API for the workers.
+
+| Worker | Startup and scheduling |
+| --- | --- |
+| `FinancialNotificationWorker` | Always starts. Checks up to 64 accounts every minute, or after one second for a full batch. Failed account checks defer five minutes. The account lock serializes scheduling, manual sync and writes. |
+| `PushWorker` | Starts polling only with valid VAPID settings. Processes up to 32 jobs per pass and waits ten seconds, or one second after a full batch. An HTTP request has a 15-second timeout. |
+
+The inbox and device jobs are saved together. The delivery key is the notification and device pair. A worker claims a two-minute lease before sending. After a crash, another pass can reclaim the job. Delivery is at least once at the attempt level. A crash after provider acceptance can repeat a send. Use the notification ID as the browser tag. The worker rechecks account status, ownership, read state and preferences. Terminal jobs leave the queue. A removed job alone does not establish successful delivery.
+
+Transient failures have up to six attempts with delays of 1, 2, 4, 8 and 16 minutes. A longer provider `Retry-After` takes precedence within the 24-hour job lifetime. Provider TTL is one hour. HTTP 404/410 removes the subscription and cascades its queued jobs. Failed delivery leaves the inbox intact.
+
+### VAPID secrets
+
+Supply the following to the API runtime through protected environment configuration. Keep the private key out of source, images, browser bundles, logs and migration jobs. Generate a separate P-256 signing pair per environment with a trusted VAPID key generator. Preserve the pair across restarts.
+
+| Variable | Expected value |
+| --- | --- |
+| `WebPush__PublicKey` | Uncompressed 65-byte P-256 public point, unpadded base64url (87 characters). This is the public application server key. |
+| `WebPush__PrivateKey` | Matching 32-byte private scalar, unpadded base64url (43 characters). Server secret. |
+| `WebPush__Subject` | Monitored `mailto:` address or HTTPS contact URI. Replace any development placeholder before real use. |
+
+The API validates the pair and contact format. Missing or invalid settings disable dispatch and return 503 for public-key and subscription creation requests. In-app notifications and unsubscribe still work. Restart after configuration changes. Key rotation requires existing browsers to unsubscribe and subscribe with the new public key. Plan that transition before replacing a key. See [VAPID authentication](https://www.rfc-editor.org/rfc/rfc8292.html).
+
+Allow DNS and direct outbound HTTPS over public IPv4 on port 443 to `fcm.googleapis.com`, `updates.push.services.mozilla.com` and `web.push.apple.com`. Only supported provider path patterns pass validation. Redirects and proxy use are disabled. Protect database backups and connection access because device rows contain endpoint capabilities and subscription secrets. Do not log subscription payloads.
+
+### Verification and rollout
+
+1. Verify applied migrations and watch for poll failures, accumulating overdue checks and overdue delivery leases. Inspect aggregate counts only.
+2. With authentication, check `GET /api/push/public-key` returns the intended public key. Confirm that the frontend serves the service worker over HTTPS and has the routes in [the frontend handoff](BATCH_7_FE_HANDOFF.md).
+3. Local tests used a mock HTTP handler for encrypted, VAPID-signed requests, retries, preference changes and expired-device removal. No external provider or phone was contacted.
+4. A separate authorized device acceptance test is required. With a consenting test account, verify a real notification with the app closed, click routing after authentication, multiple devices, opt-out and continued inbox access. Verify both Android and an installed iOS Home Screen app. Provider acceptance alone does not prove display.

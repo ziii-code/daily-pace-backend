@@ -81,7 +81,10 @@ public sealed class RemindersController(ICurrentUser current, ISessionStore sess
                 return BadRequest("Supply occurrenceId for a recurring reminder.");
             if (occurrenceId.HasValue && occurrenceId != row.OccurrenceId)
                 return Conflict();
-            row.Complete(now.UtcDateTime, calendar.LocalDateAt(now, row.Timezone));
+            // A previous overdue occurrence may still be visible before today's scheduled instant.
+            var today = calendar.LocalDateAt(now, row.Timezone);
+            var through = calendar.LocalTimeAt(today, row.LocalTime, row.Timezone) > now ? today.AddDays(-1) : today;
+            row.Complete(now.UtcDateTime, through);
             await WakeAsync(owner, token);
             return Ok(ViewOf(row));
         }, token);

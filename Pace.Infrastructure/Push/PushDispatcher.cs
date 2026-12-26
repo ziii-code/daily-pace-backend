@@ -52,7 +52,7 @@ public sealed class PushDispatcher(PaceDbContext db, IPushSender sender, TimePro
             return;
         }
 
-        PushResult result;
+        PushResponse result;
         try
         {
             result = await sender.SendAsync(target.Device, target.Item, token);
@@ -60,17 +60,33 @@ public sealed class PushDispatcher(PaceDbContext db, IPushSender sender, TimePro
         catch (Exception) when (!token.IsCancellationRequested)
         {
             // Transport errors can contain capability URLs. Never log their messages.
-            result = PushResult.Retry;
+            result = new(PushResult.Retry);
         }
 
-        if (result == PushResult.Expired)
+        if (result.Result == PushResult.Expired)
         {
             await db.PushDevices.Where(d => d.Id == job.DeviceId && d.UserId == target.Item.UserId)
                 .ExecuteDeleteAsync(token);
         }
-        else if (result == PushResult.Retry && job.Attempts < 5)
+        else if (result.Result == PushResult.Retry && job.Attempts < 5)
         {
-            var retry = clock.GetUtcNow().UtcDateTime.AddMinutes(1 << job.Attempts);
+            var finished = clock.GetUtcNow();
+            var retry = finished.UtcDateTime.AddMinutes(1 << job.Attempts);
+            var expiry = target.Item.CreatedAt.AddDays(1);
+            // Respect provider backoff in either HTTP format, bounded by job lifetime.
+            if (result.RetryAfter?.Delta is { } delta)
+            {
+                var requested = delta >= expiry - finished.UtcDateTime ? expiry : finished.UtcDateTime + delta;
+                if (requested > retry)
+                    retry = requested;
+            }
+            else if (result.RetryAfter?.Date is { } date && date.UtcDateTime > retry)
+                retry = date.UtcDateTime;
+            if (retry >= expiry)
+            {
+                await mine.ExecuteDeleteAsync(token);
+                return;
+            }
             await mine.ExecuteUpdateAsync(update => update.SetProperty(j => j.AvailableAt, retry)
                 .SetProperty(j => j.Lease, (Guid?)null), token);
         }
