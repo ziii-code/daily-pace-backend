@@ -135,7 +135,7 @@ public sealed class MySqlProfilePictureTests
     [Fact]
     public async Task Local_storage_uses_unique_keys_and_supports_open_readers_during_deletion()
     {
-        var root = Path.Combine(Path.GetTempPath(), "pace-storage-" + Guid.NewGuid().ToString("N"));
+        var root = TestStorageDirectory.NewPath("pace-storage-");
         try
         {
             var storage = new LocalFileStorage(root);
@@ -208,7 +208,7 @@ public sealed class MySqlProfilePictureTests
             Environment.GetEnvironmentVariable(RegistrationMySqlFactAttribute.ConnectionVariable));
         Assert.True(connection.Server is "127.0.0.1" or "::1" &&
             connection.ConnectionProtocol == MySqlConnectionProtocol.Tcp && connection.Database == "pace_registration_test");
-        var root = Path.Combine(Path.GetTempPath(), "pace-pictures-" + Guid.NewGuid().ToString("N"));
+        var root = TestStorageDirectory.NewPath("pace-pictures-");
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             ApplicationName = typeof(ProfilePictureController).Assembly.GetName().Name
