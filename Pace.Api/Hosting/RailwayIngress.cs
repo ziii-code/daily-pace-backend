@@ -100,7 +100,7 @@ public sealed class RailwayIngress : IDisposable
             using var ticket = concurrent.IsAcquired ? ingress.requestBudget.AttemptAcquire() : null;
             if (ticket?.IsAcquired != true)
             {
-                context.Response.Headers.RetryAfter = "60";
+                AbuseProtection.Rejected(context, "infrastructure", ticket is null ? 1 : AbuseProtection.RetrySeconds(ticket));
                 context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
                 return;
             }

@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using Pace.Api;
 using Pace.Api.Authentication;
 using Pace.Api.Controllers;
 using Pace.Api.Hosting;
@@ -24,6 +25,141 @@ namespace Pace.Tests;
 public sealed class LoginAuthenticationTests
 {
     private const string Password = " test only spaced password ";
+
+    [Fact]
+    public async Task Authenticated_global_budget_is_shared_across_sessions_and_isolated_between_users()
+    {
+        var first = Account("first-budget", verified: true);
+        var second = Account("second-budget", verified: true);
+        await using var app = await StartAsync(new TestLoginStore(first, second), railway: true);
+        using var client = app.GetTestClient();
+        client.BaseAddress = new Uri("http://api.dailypace.com.ng");
+        async Task<string> SignIn(User user)
+        {
+            using var response = await Login(client, user.Email, Password);
+            return (await response.Content.ReadFromJsonAsync<TokenResponse>())!.AccessToken;
+        }
+
+        var token = await SignIn(first);
+        var another = await SignIn(first);
+        var separate = await SignIn(second);
+        for (var i = 0; i < 90; i++)
+        {
+            using var allowed = await Me(client, i % 2 == 0 ? token : another);
+            Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+        }
+        using var blocked = await Me(client, another);
+        Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+        Assert.NotNull(blocked.Headers.RetryAfter);
+        using var independent = await Me(client, separate);
+        Assert.Equal(HttpStatusCode.OK, independent.StatusCode);
+    }
+
+    [Fact]
+    public async Task Rejected_login_attempts_do_not_spend_the_remaining_shared_login_budget()
+    {
+        var user = Account("legitimate", verified: true);
+        await using var app = await StartAsync(new TestLoginStore(user), railway: true);
+        using var client = app.GetTestClient();
+        client.BaseAddress = new Uri("http://api.dailypace.com.ng");
+        for (var i = 0; i < 35; i++)
+        {
+            using var response = await Login(client, "unknown@example.invalid", "wrong password");
+            Assert.Equal(i < 8 ? HttpStatusCode.Unauthorized : HttpStatusCode.TooManyRequests, response.StatusCode);
+            if (i >= 8) Assert.InRange(response.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 1, 60);
+        }
+        using var success = await Login(client, user.Email, Password);
+        Assert.Equal(HttpStatusCode.OK, success.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("forgot-password", "resend-verification")]
+    [InlineData("resend-verification", "forgot-password")]
+    public async Task Email_budgets_ignore_forwarded_headers_and_isolate_targets_and_endpoints(string path, string other)
+    {
+        using var logs = new CapturingLogger();
+        await using var app = await StartAsync(new TestLoginStore(), logs: logs, railway: true);
+        using var client = app.GetTestClient();
+        client.BaseAddress = new Uri("http://api.dailypace.com.ng");
+        for (var i = 0; i < 75; i++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/" + path);
+            request.Headers.Add("X-Forwarded-For", $"192.0.2.{i}");
+            request.Headers.Add("X-Real-IP", $"192.0.2.{i}");
+            request.Content = JsonContent.Create(new { email = i % 2 == 0 ? "private@example.invalid" : "PRIVATE@example.invalid" });
+            using var response = await client.SendAsync(request);
+            Assert.Equal(i < 8 ? HttpStatusCode.Accepted : HttpStatusCode.TooManyRequests, response.StatusCode);
+            if (i >= 8) Assert.InRange(response.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 1, 60);
+        }
+        using var separate = await client.PostAsJsonAsync("/api/auth/" + path, new { email = "other@example.invalid" });
+        using var independent = await client.PostAsJsonAsync("/api/auth/" + other, new { email = "private@example.invalid" });
+        Assert.Equal(HttpStatusCode.Accepted, separate.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, independent.StatusCode);
+        Assert.Contains("Request budget exhausted: email", logs.Messages);
+        Assert.DoesNotContain(logs.Messages, message => message.Contains("private@example.invalid", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Saturated_email_queues_return_generic_retryable_errors()
+    {
+        var known = Account("private", verified: true);
+        var store = new TestLoginStore(known);
+        using var logs = new CapturingLogger();
+        await using var app = await StartAsync(store, logs: logs, railway: true);
+        var reset = app.Services.GetRequiredService<PasswordResetQueue>();
+        var resend = app.Services.GetRequiredService<VerificationResendQueue>();
+        for (var i = 0; i < 128; i++)
+        {
+            Assert.True(reset.TryEnqueue("queued@example.invalid"));
+            Assert.True(resend.TryEnqueue("queued@example.invalid"));
+        }
+        using var client = app.GetTestClient();
+        client.BaseAddress = new Uri("http://api.dailypace.com.ng");
+        foreach (var route in new[] { "forgot-password", "resend-verification" })
+        {
+            string? firstTitle = null;
+            foreach (var email in new[] { known.Email, "unknown@example.invalid" })
+            {
+                using var response = await client.PostAsJsonAsync("/api/auth/" + route, new { email });
+                Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+                Assert.Equal(TimeSpan.FromMinutes(1), response.Headers.RetryAfter?.Delta);
+                var body = await response.Content.ReadAsStringAsync();
+                Assert.DoesNotContain(email, body);
+                using var json = System.Text.Json.JsonDocument.Parse(body);
+                var title = json.RootElement.GetProperty("title").GetString();
+                firstTitle ??= title;
+                Assert.Equal(firstTitle, title);
+            }
+        }
+        Assert.Equal(0, store.EmailLookups);
+        var events = logs.Messages.Where(m => m.StartsWith("Request budget exhausted:", StringComparison.Ordinal)).ToList();
+        Assert.Equal(4, events.Count);
+        Assert.All(events, m => Assert.True(m is "Request budget exhausted: reset-queue" or
+            "Request budget exhausted: verification-queue"));
+    }
+
+    [Fact]
+    public void Credential_windows_use_remaining_time_and_release_capacity_without_charging_denied_keys()
+    {
+        var clock = new MonotonicClock();
+        var throttle = new LoginThrottle(clock);
+        for (var i = 0; i < 8192; i++)
+            Assert.True(throttle.TryAcquire($"ip-{i}", $"user-{i}"));
+        clock.Advance(47);
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.False(throttle.TryAcquire("new-address", "new-user", out var retry));
+            Assert.Equal(13, retry);
+        }
+        for (var i = 0; i < 8; i++)
+            Assert.True(throttle.TryAcquire("ip-1", "new-user"));
+        clock.Advance(13);
+        Assert.False(throttle.TryAcquire("new-address", "new-user", out var remaining));
+        Assert.Equal(47, remaining);
+        Assert.True(throttle.TryAcquire("new-address", "another-user"));
+        clock.Advance(47);
+        Assert.True(throttle.TryAcquire("new-address", "new-user"));
+    }
 
     [Theory]
     [InlineData("https://dailypace.com.ng")]
@@ -146,6 +282,7 @@ public sealed class LoginAuthenticationTests
         }
         using var limited = await AccountRequest(anotherSession);
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.NotNull(limited.Headers.RetryAfter);
         using var separate = await AccountRequest(otherAccount);
         Assert.Equal(HttpStatusCode.OK, separate.StatusCode);
 
@@ -370,6 +507,10 @@ public sealed class LoginAuthenticationTests
             Assert.True(RailwayIngress.Configure(builder));
             builder.Services.AddDeploymentHosting(builder.Configuration, builder.Environment);
             builder.Services.AddPaceRateLimiting(true);
+            builder.Services.AddEmailVerification(new ConfigurationBuilder().Build(), false);
+            builder.Services.AddScoped<RegistrationService>();
+            builder.Services.AddSingleton<PasswordResetQueue>();
+            builder.Services.AddSingleton<VerificationResendQueue>();
         }
         var app = builder.Build();
         if (railway)
@@ -458,7 +599,7 @@ public sealed class LoginAuthenticationTests
         private long timestamp;
         public override long TimestampFrequency => 1;
         public override long GetTimestamp() => timestamp;
-        public void Advance() => timestamp += 60;
+        public void Advance(int seconds = 60) => timestamp += seconds;
     }
 
     private sealed class TestLoginStore(params User[] accounts) : ILoginStore, ISessionStore, IBrowserSessionStore
@@ -476,8 +617,14 @@ public sealed class LoginAuthenticationTests
 
         public void Disable(Guid id) => disabled = id;
 
-        public Task<User?> FindAsync(string email, CancellationToken cancellationToken) =>
-            Task.FromResult(accounts.SingleOrDefault(user => user.NormalizedEmail == email));
+        private int emailLookups;
+        public int EmailLookups => emailLookups;
+
+        public Task<User?> FindAsync(string email, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref emailLookups);
+            return Task.FromResult(accounts.SingleOrDefault(user => user.NormalizedEmail == email));
+        }
 
         public Task<AccountProfile?> FindEligibleProfileAsync(Guid id, Guid sessionId, DateTime now,
             CancellationToken cancellationToken)

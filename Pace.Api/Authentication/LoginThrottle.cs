@@ -9,52 +9,56 @@ public abstract class CredentialThrottle(TimeProvider clock, int accountLimit, i
     private readonly AttemptWindow addresses = new(clock, capacity: 8192, limit: addressLimit);
     private readonly AttemptWindow accounts = new(clock, capacity: 16384, limit: accountLimit);
 
-    public bool TryAcquire(string address, string accountKey) =>
-        addresses.TryAcquire(address) && accounts.TryAcquire(accountKey);
+    private readonly Lock gate = new();
+
+    public bool TryAcquire(string address, string accountKey) => TryAcquire(address, accountKey, out _);
+
+    public bool TryAcquire(string address, string accountKey, out int retrySeconds)
+    {
+        // Never retain email addresses. Check both budgets before charging either.
+        var key = Convert.ToHexString(System.Security.Cryptography.HMACSHA256.HashData(
+            secret, System.Text.Encoding.UTF8.GetBytes(accountKey)));
+        lock (gate)
+        {
+            var now = clock.GetTimestamp();
+            retrySeconds = Math.Max(accounts.Delay(key, now), addresses.Delay(address, now));
+            if (retrySeconds > 0) return false;
+            accounts.Charge(key, now);
+            addresses.Charge(address, now);
+            return true;
+        }
+    }
+
+    private readonly byte[] secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
 
     private sealed class AttemptWindow(TimeProvider clock, int capacity, int limit)
     {
         private static readonly TimeSpan Duration = TimeSpan.FromMinutes(1);
-        private readonly Lock gate = new();
         private readonly Dictionary<string, (long Started, int Count)> entries = new(StringComparer.Ordinal);
-        private long lastSweep = clock.GetTimestamp();
+        // Fixed windows expire in insertion order. Only admitted keys occupy space.
+        private readonly Queue<string> starts = new();
 
-        public bool TryAcquire(string key)
+        public int Delay(string key, long now)
         {
-            lock (gate)
+            while (starts.TryPeek(out var first) && clock.GetElapsedTime(entries[first].Started, now) >= Duration)
+                entries.Remove(starts.Dequeue());
+
+            if (entries.TryGetValue(key, out var entry))
+                return entry.Count < limit ? 0 : Remaining(entry.Started);
+            return entries.Count < capacity ? 0 : Remaining(entries[starts.Peek()].Started);
+
+            int Remaining(long start) =>
+                Math.Max(1, (int)Math.Ceiling((Duration - clock.GetElapsedTime(start, now)).TotalSeconds));
+        }
+
+        public void Charge(string key, long now)
+        {
+            if (entries.TryGetValue(key, out var entry))
+                entries[key] = (entry.Started, entry.Count + 1);
+            else
             {
-                var now = clock.GetTimestamp();
-                if (clock.GetElapsedTime(lastSweep, now) >= Duration)
-                {
-                    foreach (var expired in entries.Where(entry =>
-                        clock.GetElapsedTime(entry.Value.Started, now) >= Duration).Select(entry => entry.Key).ToArray())
-                    {
-                        entries.Remove(expired);
-                    }
-                    lastSweep = now;
-                }
-
-                if (entries.TryGetValue(key, out var entry))
-                {
-                    if (clock.GetElapsedTime(entry.Started, now) >= Duration)
-                    {
-                        entries[key] = (now, 1);
-                        return true;
-                    }
-                    if (entry.Count >= limit)
-                    {
-                        return false;
-                    }
-                    entries[key] = (entry.Started, entry.Count + 1);
-                    return true;
-                }
-
-                if (entries.Count >= capacity)
-                {
-                    return false;
-                }
                 entries.Add(key, (now, 1));
-                return true;
+                starts.Enqueue(key);
             }
         }
     }

@@ -26,10 +26,12 @@ public sealed class PasswordChangeController(PasswordChangeService passwords, IC
             return Unauthorized();
         }
 
-        var address = AbuseProtection.AddressKey(HttpContext);
-        if (!throttle.TryAcquire(address, userId.ToString("N")))
+        var address = RailwayIngress.HasEdgeTransport(HttpContext)
+            ? userId.ToString("N")
+            : AbuseProtection.AddressKey(HttpContext);
+        if (!throttle.TryAcquire(address, userId.ToString("N"), out var retrySeconds))
         {
-            Response.Headers.RetryAfter = "60";
+            AbuseProtection.Rejected(HttpContext, "password-change", retrySeconds);
             return Problem(statusCode: StatusCodes.Status429TooManyRequests, title: "Too many password change attempts.");
         }
 

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Pace.Application.Accounts;
+using Pace.Api.Hosting;
 using AccountUser = Pace.Domain.Entities.User;
 
 namespace Pace.Api.Controllers;
@@ -15,6 +16,7 @@ public sealed class AuthController(
     [HttpPost("register")]
     [AllowAnonymous]
     [EnableRateLimiting("email-verification")]
+    [EmailBudget]
     [EndpointSummary("Register a Daily Pace account")]
     [EndpointDescription("Creates an active account with an unverified email address. Passwords must be 8 to 128 characters and confirmation must match exactly.")]
     [ProducesResponseType<RegistrationResponse>(StatusCodes.Status201Created)]
@@ -50,6 +52,7 @@ public sealed class AuthController(
     [HttpPost("verify-email")]
     [AllowAnonymous]
     [EnableRateLimiting("email-verification")]
+    [EmailBudget]
     [EndpointSummary("Verify an account email using a six-digit code")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -69,6 +72,7 @@ public sealed class AuthController(
     [HttpPost("resend-verification")]
     [AllowAnonymous]
     [EnableRateLimiting("email-verification")]
+    [EmailBudget]
     [EndpointSummary("Request another email verification code")]
     [EndpointDescription("An accepted response does not confirm account existence or email delivery.")]
     [ProducesResponseType<ResendVerificationResponse>(StatusCodes.Status202Accepted)]
@@ -86,6 +90,7 @@ public sealed class AuthController(
 
         if (!resends.TryEnqueue(email))
         {
+            AbuseProtection.Rejected(HttpContext, "verification-queue");
             return Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
                 title: "Verification requests are temporarily unavailable.");
         }

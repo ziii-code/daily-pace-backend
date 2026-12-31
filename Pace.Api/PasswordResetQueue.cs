@@ -8,7 +8,7 @@ public sealed class PasswordResetQueue(IServiceScopeFactory scopes, ILogger<Pass
     private readonly Channel<string> requests = Channel.CreateBounded<string>(
         new BoundedChannelOptions(128) { SingleReader = true });
 
-    public void Enqueue(string email) => requests.Writer.TryWrite(email);
+    public bool TryEnqueue(string email) => requests.Writer.TryWrite(email);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

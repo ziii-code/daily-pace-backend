@@ -31,9 +31,9 @@ public sealed class AccountSessionController(
 
         var normalizedEmail = AccountUser.NormalizeEmail(request.Email);
         var address = AbuseProtection.AddressKey(HttpContext);
-        if (!throttle.TryAcquire(address, normalizedEmail))
+        if (!throttle.TryAcquire(address, normalizedEmail, out var retrySeconds))
         {
-            Response.Headers.RetryAfter = "60";
+            AbuseProtection.Rejected(HttpContext, "login", retrySeconds);
             return Problem(statusCode: StatusCodes.Status429TooManyRequests, title: "Too many login attempts.");
         }
 

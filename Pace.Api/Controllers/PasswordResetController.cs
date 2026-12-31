@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Pace.Application.Accounts;
+using Pace.Api.Hosting;
 using AccountUser = Pace.Domain.Entities.User;
 
 namespace Pace.Api.Controllers;
@@ -13,6 +14,8 @@ namespace Pace.Api.Controllers;
 public sealed class PasswordResetController(PasswordResetQueue requests, PasswordResetService resets) : ControllerBase
 {
     [HttpPost("forgot-password")]
+    [EmailBudget]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     [EndpointSummary("Request a password reset code")]
     [ProducesResponseType<ForgotPasswordResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -25,11 +28,17 @@ public sealed class PasswordResetController(PasswordResetQueue requests, Passwor
             return ValidationProblem(ModelState);
         }
 
-        requests.Enqueue(AccountUser.NormalizeEmail(request.Email));
+        if (!requests.TryEnqueue(AccountUser.NormalizeEmail(request.Email)))
+        {
+            AbuseProtection.Rejected(HttpContext, "reset-queue");
+            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Password reset requests are temporarily unavailable.");
+        }
         return Accepted(new ForgotPasswordResponse("If the account is eligible, a password reset email may be sent."));
     }
 
     [HttpPost("verify-reset-code")]
+    [EmailBudget]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [EndpointSummary("Exchange a valid reset code for a one-time reset token")]
     [ProducesResponseType<ResetGrantResponse>(StatusCodes.Status200OK)]
