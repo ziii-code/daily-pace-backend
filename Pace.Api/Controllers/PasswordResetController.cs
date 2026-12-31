@@ -11,7 +11,7 @@ namespace Pace.Api.Controllers;
 [AllowAnonymous]
 [EnableRateLimiting("password-reset")]
 [Route("api/auth")]
-public sealed class PasswordResetController(PasswordResetQueue requests, PasswordResetService resets) : ControllerBase
+public sealed class PasswordResetController(IEmailIntake requests, PasswordResetService resets) : ControllerBase
 {
     [HttpPost("forgot-password")]
     [EmailBudget]
@@ -20,7 +20,7 @@ public sealed class PasswordResetController(PasswordResetQueue requests, Passwor
     [ProducesResponseType<ForgotPasswordResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
-    public ActionResult<ForgotPasswordResponse> Forgot(ForgotPasswordRequest request)
+    public async Task<ActionResult<ForgotPasswordResponse>> Forgot(ForgotPasswordRequest request)
     {
         if (!AccountUser.IsValidEmail(request.Email.Trim()))
         {
@@ -28,7 +28,7 @@ public sealed class PasswordResetController(PasswordResetQueue requests, Passwor
             return ValidationProblem(ModelState);
         }
 
-        if (!requests.TryEnqueue(AccountUser.NormalizeEmail(request.Email)))
+        if (!await requests.EnqueueAsync(EmailPurpose.Recovery, request.Email, HttpContext.RequestAborted))
         {
             AbuseProtection.Rejected(HttpContext, "reset-queue");
             return Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
@@ -58,6 +58,7 @@ public sealed class PasswordResetController(PasswordResetQueue requests, Passwor
     }
 
     [HttpPost("reset-password")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     [EndpointSummary("Change the password and revoke all existing sessions")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

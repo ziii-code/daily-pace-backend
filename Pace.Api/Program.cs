@@ -12,6 +12,7 @@ using Pace.Application.Incomes;
 using Pace.Domain.Preferences;
 using Pace.Domain.Entities;
 using Pace.Infrastructure;
+using Pace.Infrastructure.Email.Outbox;
 using Pace.Infrastructure.Persistence;
 using Pace.Infrastructure.Storage;
 
@@ -208,10 +209,7 @@ builder.Services.AddPaceAuthentication(builder.Configuration);
 builder.Services.AddScoped<RegistrationService>();
 builder.Services.AddHostedService<FinancialNotificationWorker>();
 builder.Services.AddHostedService<PushWorker>();
-builder.Services.AddSingleton<VerificationResendQueue>();
-builder.Services.AddHostedService(provider => provider.GetRequiredService<VerificationResendQueue>());
-builder.Services.AddSingleton<PasswordResetQueue>();
-builder.Services.AddHostedService(provider => provider.GetRequiredService<PasswordResetQueue>());
+builder.Services.AddDurableEmail(builder.Configuration);
 builder.Services.AddPaceRateLimiting(railwayIngress);
 
 var app = builder.Build();
@@ -252,6 +250,15 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 
+app.Use(async (context, next) =>
+{
+    try { await next(context); }
+    catch (EmailCapacityException) when (!context.Response.HasStarted)
+    {
+        AbuseProtection.Rejected(context, "delivery-queue");
+        await Results.Problem(statusCode: 503, title: "Email service temporarily unavailable.").ExecuteAsync(context);
+    }
+});
 app.MapControllers();
 app.MapDeploymentHealth();
 

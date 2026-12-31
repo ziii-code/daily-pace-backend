@@ -33,7 +33,8 @@ public enum PasswordChangeResult
 }
 
 public sealed class PasswordChangeService(ICurrentUser current, ISessionStore sessions, ILoginPasswordVerifier verifier,
-    PasswordCredentialUpdater credentials, IPasswordRecoveryEmailSender email, TimeProvider clock)
+    PasswordCredentialUpdater credentials, IPasswordRecoveryEmailSender email, TimeProvider clock,
+    ITransactionalEmail? outbox = null)
 {
     public async Task<PasswordChangeResult> ChangeAsync(ChangePasswordRequest request, CancellationToken cancellationToken)
     {
@@ -68,13 +69,14 @@ public sealed class PasswordChangeService(ICurrentUser current, ISessionStore se
             return incorrectPassword ? PasswordChangeResult.IncorrectPassword : PasswordChangeResult.Unauthorized;
         }
 
-        await email.SendPasswordChangedAsync(recipient.Email, recipient.DisplayName, cancellationToken);
+        if (outbox is null)
+            await email.SendPasswordChangedAsync(recipient.Email, recipient.DisplayName, cancellationToken);
         return PasswordChangeResult.Changed;
     }
 }
 
 public sealed class PasswordCredentialUpdater(IPasswordResetStore resets, ISessionStore sessions,
-    IRegistrationPasswordHasher passwords)
+    IRegistrationPasswordHasher passwords, ITransactionalEmail? outbox = null)
 {
     // Both callers hold the account lock, and the session store owns the transaction.
     internal async Task UpdateAsync(User user, string password, DateTime now, string reason,
@@ -88,5 +90,6 @@ public sealed class PasswordCredentialUpdater(IPasswordResetStore resets, ISessi
         }
 
         await sessions.RevokeAsync(user.Id, null, now, reason, cancellationToken);
+        outbox?.Stage(user, EmailPurpose.PasswordChanged, null, null, now);
     }
 }

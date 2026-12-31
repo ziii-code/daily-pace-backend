@@ -1,5 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json;
+using Pace.Infrastructure.Email.Outbox;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using MimeKit;
@@ -49,12 +51,18 @@ internal sealed class MailgunEmailSender(HttpClient client, MailgunEmailSettings
 {
     internal const string ClientName = "DailyPace.Mailgun";
 
+    internal Guid? CorrelationId { get; set; }
+    internal SendResult Outcome { get; private set; } = new(Disposition.Ambiguous);
+
     public void Dispose() => client.Dispose();
 
     protected override async Task<bool> SendAsync(string email, string displayName, string subject,
         string textBody, string htmlBody, CancellationToken cancellationToken)
     {
+        Outcome = new(Disposition.Ambiguous);
         using var form = new MultipartFormDataContent();
+        if (CorrelationId is { } id)
+            form.Add(new StringContent(id.ToString("N")), "v:delivery_id");
         form.Add(new StringContent(settings.From), "from");
         form.Add(new StringContent(email), "to");
         form.Add(new StringContent(subject), "subject");
@@ -67,12 +75,38 @@ internal sealed class MailgunEmailSender(HttpClient client, MailgunEmailSettings
         {
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if (response.IsSuccessStatusCode)
+            {
+                Outcome = new(Disposition.Accepted);
+                if (CorrelationId != null)
+                {
+                    // A bad receipt cannot turn a successful submission into a retry.
+                    try
+                    {
+                        await response.Content.LoadIntoBufferAsync(8192, cancellationToken);
+                        using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(cancellationToken));
+                        if (json.RootElement.TryGetProperty("id", out var property) &&
+                            property.GetString() is { Length: > 0 and <= 255 } messageId &&
+                            messageId.All(c => c is >= '!' and <= '~'))
+                            Outcome = new(Disposition.Accepted, ProviderId: messageId);
+                    }
+                    catch (Exception) { /* The HTTP success status is definitive. */ }
+                }
                 return true;
+            }
 
+            Outcome = new((int)response.StatusCode switch
+            {
+                401 or 403 => Disposition.Pause,
+                408 or 502 or 504 => Disposition.Ambiguous,
+                429 or >= 500 => Disposition.Retry,
+                _ => Disposition.Permanent
+            }, response.Headers.RetryAfter);
             logger.LogWarning("Mailgun declined an account email with HTTP status {StatusCode}.", (int)response.StatusCode);
         }
         catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or IOException)
         {
+            if (exception is HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError })
+                Outcome = new(Disposition.Retry);
             logger.LogWarning("Mailgun account email delivery failed.");
         }
         return false;

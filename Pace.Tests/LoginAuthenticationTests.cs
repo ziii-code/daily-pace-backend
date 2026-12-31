@@ -106,12 +106,11 @@ public sealed class LoginAuthenticationTests
         var store = new TestLoginStore(known);
         using var logs = new CapturingLogger();
         await using var app = await StartAsync(store, logs: logs, railway: true);
-        var reset = app.Services.GetRequiredService<PasswordResetQueue>();
-        var resend = app.Services.GetRequiredService<VerificationResendQueue>();
+        var intake = app.Services.GetRequiredService<IEmailIntake>();
         for (var i = 0; i < 128; i++)
         {
-            Assert.True(reset.TryEnqueue("queued@example.invalid"));
-            Assert.True(resend.TryEnqueue("queued@example.invalid"));
+            Assert.True(await intake.EnqueueAsync(EmailPurpose.Recovery, "queued@example.invalid", default));
+            Assert.True(await intake.EnqueueAsync(EmailPurpose.Verification, "queued@example.invalid", default));
         }
         using var client = app.GetTestClient();
         client.BaseAddress = new Uri("http://api.dailypace.com.ng");
@@ -509,8 +508,7 @@ public sealed class LoginAuthenticationTests
             builder.Services.AddPaceRateLimiting(true);
             builder.Services.AddEmailVerification(new ConfigurationBuilder().Build(), false);
             builder.Services.AddScoped<RegistrationService>();
-            builder.Services.AddSingleton<PasswordResetQueue>();
-            builder.Services.AddSingleton<VerificationResendQueue>();
+            builder.Services.AddSingleton<IEmailIntake, TestEmailIntake>();
         }
         var app = builder.Build();
         if (railway)

@@ -10,7 +10,8 @@ internal sealed class EmailVerificationStore(PaceDbContext context) : IEmailVeri
     public async Task<bool> UpdateAccountAsync(string normalizedEmail, DateTime since,
         Func<User, List<EmailVerificationCode>, bool> update, CancellationToken cancellationToken)
     {
-        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        await using var transaction = context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken) : null;
         var users = await context.Users.FromSqlInterpolated(
             $"SELECT * FROM `Users` WHERE `NormalizedEmail` = {normalizedEmail} FOR UPDATE").ToListAsync(cancellationToken);
         var user = users.SingleOrDefault();
@@ -26,7 +27,7 @@ internal sealed class EmailVerificationStore(PaceDbContext context) : IEmailVeri
         var result = update(user, challenges);
         context.EmailVerificationCodes.AddRange(challenges.Skip(existingCount));
         await context.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction != null) await transaction.CommitAsync(cancellationToken);
         return result;
     }
 }

@@ -86,13 +86,12 @@ public sealed class EmailVerificationTests
         services.AddLogging();
         services.AddControllers();
         await using var provider = services.BuildServiceProvider();
-        using var queue = new VerificationResendQueue(
-            provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<VerificationResendQueue>.Instance);
+        var queue = new TestEmailIntake();
         var service = CreateService();
         await service.IssueAsync(Email, true, default);
         var issuedCode = Assert.Single(sender.Codes);
         var wrongCode = issuedCode == "000000" ? "000001" : "000000";
-        var controller = new AuthController(null!, service, queue)
+        var controller = new AuthController(queue, service)
         {
             ControllerContext = new ControllerContext
             {
@@ -110,10 +109,10 @@ public sealed class EmailVerificationTests
             payload.Contains(wrongCode, StringComparison.Ordinal) ||
             payload.Contains(Convert.ToBase64String(challenges[0].CodeHash), StringComparison.Ordinal));
 
-        var known = Assert.IsType<AcceptedResult>(controller.ResendVerification(
-            new ResendVerificationRequest { Email = Email }).Result);
-        var unknown = Assert.IsType<AcceptedResult>(controller.ResendVerification(
-            new ResendVerificationRequest { Email = "unknown@example.invalid" }).Result);
+        var known = Assert.IsType<AcceptedResult>((await controller.ResendVerification(
+            new ResendVerificationRequest { Email = Email })).Result);
+        var unknown = Assert.IsType<AcceptedResult>((await controller.ResendVerification(
+            new ResendVerificationRequest { Email = "unknown@example.invalid" })).Result);
         Assert.Equal(known.Value, unknown.Value);
     }
 

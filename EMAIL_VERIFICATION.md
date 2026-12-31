@@ -10,6 +10,9 @@ $random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
 try { $random.GetBytes($key) } finally { $random.Dispose() }
 $env:EmailVerification__HmacKey = [Convert]::ToBase64String($key)
 [Array]::Clear($key, 0, $key.Length)
+$env:EmailOutbox__Enabled = 'true'
+$env:EmailOutbox__ActiveKeyId = 'v1'
+$env:EmailOutbox__Keys__v1 = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
 $env:EmailVerification__Smtp__UseLocalMailpit = 'true'
 $env:EmailVerification__Smtp__Host = '127.0.0.1'
 $env:EmailVerification__Smtp__Port = '1025'
@@ -19,6 +22,6 @@ dotnet run --project Pace.Api --launch-profile https
 
 For a deployed environment, supply a securely generated Base64 key of at least 32 bytes. Supply the SMTP host, port, sender, username, and password through deployment configuration. Leave `UseLocalMailpit` disabled. The authenticated SMTP path requires TLS on connect for port 465 and STARTTLS on other supported ports. Mailpit mode requires Development and a loopback SMTP endpoint.
 
-Resend returns HTTP 202 when a request enters the in-memory queue. This applies to unknown addresses and accounts that cannot receive another code. SMTP failure leaves the account available for resend after cooldown. Pending resend requests can be lost on restart. The account limits are stored in MySQL. The IP limiter is per application instance and uses the connection's IP address.
+Persist the local key pair of settings (HMAC and outbox key) before restarting with pending requests. Run the approved database migration before starting the worker. Resend returns HTTP 202 after durable encrypted intake for known and unknown accounts. Capacity failures return generic HTTP 503 with Retry-After. See [deployment and key rotation](DEPLOYMENT.md#batch-82-durable-account-email).
 
 For automated verification with database writes, apply the migrations to the dedicated local `pace_registration_test` database and explicitly set `PACE_REGISTRATION_TEST_MYSQL_CONNECTION_STRING` to its loopback connection. The automated verification tests use a fake sender. The separate Phase 1 connectivity test uses `PACE_TEST_MYSQL_CONNECTION_STRING`.

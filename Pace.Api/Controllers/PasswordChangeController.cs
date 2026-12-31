@@ -13,6 +13,7 @@ public sealed class PasswordChangeController(PasswordChangeService passwords, IC
     PasswordChangeThrottle throttle) : ControllerBase
 {
     [HttpPost("change-password")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     [EndpointSummary("Change the authenticated account's password")]
     [EndpointDescription("Requires the current password. A successful change signs out all sessions for this account.")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

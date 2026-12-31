@@ -11,9 +11,10 @@ namespace Pace.Api.Controllers;
 [ApiController]
 [Route("api/auth")]
 public sealed class AuthController(
-    RegistrationService registration, EmailVerificationService verification, VerificationResendQueue resends) : ControllerBase
+    IEmailIntake intake, EmailVerificationService verification) : ControllerBase
 {
     [HttpPost("register")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     [AllowAnonymous]
     [EnableRateLimiting("email-verification")]
     [EmailBudget]
@@ -26,7 +27,7 @@ public sealed class AuthController(
     public async Task<ActionResult<RegistrationResponse>> Register(
         RegistrationRequest request, CancellationToken cancellationToken)
     {
-        var result = await registration.RegisterAsync(request, cancellationToken);
+        var result = await intake.RegisterAsync(request, cancellationToken);
         if (result.Errors is not null)
         {
             foreach (var (field, messages) in result.Errors)
@@ -45,7 +46,6 @@ public sealed class AuthController(
             return Problem(statusCode: StatusCodes.Status409Conflict, title: "An account already exists for this email address.");
         }
 
-        await verification.IssueAsync(result.Account!.Email, isResend: false, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, result.Account);
     }
 
@@ -79,7 +79,7 @@ public sealed class AuthController(
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
-    public ActionResult<ResendVerificationResponse> ResendVerification(ResendVerificationRequest request)
+    public async Task<ActionResult<ResendVerificationResponse>> ResendVerification(ResendVerificationRequest request)
     {
         var email = request.Email.Trim();
         if (!AccountUser.IsValidEmail(email))
@@ -88,7 +88,7 @@ public sealed class AuthController(
             return ValidationProblem(ModelState);
         }
 
-        if (!resends.TryEnqueue(email))
+        if (!await intake.EnqueueAsync(EmailPurpose.Verification, email, HttpContext.RequestAborted))
         {
             AbuseProtection.Rejected(HttpContext, "verification-queue");
             return Problem(statusCode: StatusCodes.Status503ServiceUnavailable,

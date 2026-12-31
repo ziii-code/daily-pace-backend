@@ -16,7 +16,8 @@ internal sealed class SessionStore(PaceDbContext db) : ISessionStore, IBrowserSe
     public async Task<T?> WithAccountLockAsync<T>(Guid userId, Func<User, Task<T?>> operation,
         CancellationToken cancellationToken) where T : class
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        await using var transaction = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken) : null;
         try
         {
             var users = await db.Users.FromSqlInterpolated(
@@ -29,7 +30,7 @@ internal sealed class SessionStore(PaceDbContext db) : ISessionStore, IBrowserSe
 
             var result = await operation(user);
             await db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction != null) await transaction.CommitAsync(cancellationToken);
             db.ChangeTracker.Clear();
             return result;
         }

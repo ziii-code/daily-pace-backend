@@ -22,7 +22,8 @@ public interface IEmailVerificationStore
 }
 
 public sealed class EmailVerificationService(
-    IEmailVerificationStore store, IVerificationCodeProtector protector, IEmailSender sender, TimeProvider clock)
+    IEmailVerificationStore store, IVerificationCodeProtector protector, IEmailSender sender, TimeProvider clock,
+    ITransactionalEmail? outbox = null)
 {
     public async Task IssueAsync(string email, bool isResend, CancellationToken cancellationToken)
     {
@@ -57,11 +58,12 @@ public sealed class EmailVerificationService(
 
                 var id = Guid.NewGuid();
                 challenges.Add(new EmailVerificationCode(id, user.Id, protector.Digest(user.Id, id, code), now, isResend));
+                outbox?.Stage(user, EmailPurpose.Verification, id, code, now);
                 recipient = user;
                 return true;
             }, cancellationToken);
 
-        if (issued && recipient is not null && code is not null)
+        if (outbox is null && issued && recipient is not null && code is not null)
         {
             await sender.SendVerificationAsync(recipient.Email, recipient.DisplayName, code, cancellationToken);
         }

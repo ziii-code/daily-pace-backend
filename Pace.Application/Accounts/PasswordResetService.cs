@@ -63,7 +63,7 @@ public interface IPasswordResetStore
 
 public sealed class PasswordResetService(ILoginStore users, ISessionStore sessions, IPasswordResetStore resets,
     IPasswordResetSecrets secrets, PasswordCredentialUpdater credentials, IPasswordRecoveryEmailSender emailSender,
-    TimeProvider clock)
+    TimeProvider clock, ITransactionalEmail? outbox = null)
 {
     public async Task IssueAsync(string email, CancellationToken cancellationToken)
     {
@@ -101,10 +101,11 @@ public sealed class PasswordResetService(ILoginStore users, ISessionStore sessio
 
             var id = Guid.NewGuid();
             resets.Add(new PasswordResetChallenge(id, userId, secrets.CodeDigest(userId, id, code), now));
+            outbox?.Stage(user, EmailPurpose.Recovery, id, code, now);
             return new Delivery(user.Email, user.DisplayName, code);
         }, cancellationToken);
 
-        if (delivery is not null)
+        if (outbox is null && delivery is not null)
         {
             await emailSender.SendResetCodeAsync(delivery.Email, delivery.Name, delivery.Code!, cancellationToken);
         }
@@ -173,7 +174,8 @@ public sealed class PasswordResetService(ILoginStore users, ISessionStore sessio
             return false;
         }
 
-        await emailSender.SendPasswordChangedAsync(notification.Email, notification.Name, cancellationToken);
+        if (outbox is null)
+            await emailSender.SendPasswordChangedAsync(notification.Email, notification.Name, cancellationToken);
         return true;
     }
 

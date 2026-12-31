@@ -6,6 +6,8 @@ using Microsoft.Extensions.Logging;
 using MimeKit;
 using Pace.Application.Accounts;
 using Pace.Infrastructure;
+using Pace.Infrastructure.Email;
+using Pace.Infrastructure.Email.Outbox;
 
 namespace Pace.Tests;
 
@@ -15,6 +17,27 @@ public sealed class MailgunEmailTests
     private const string Domain = "mg.example.invalid";
     private const string From = "Daily Pace <sender@mg.example.invalid>";
     private const string To = "recipient@example.invalid";
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "Accepted")]
+    [InlineData(HttpStatusCode.Forbidden, "Pause")]
+    [InlineData(HttpStatusCode.BadRequest, "Permanent")]
+    [InlineData(HttpStatusCode.TooManyRequests, "Retry")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "Retry")]
+    [InlineData(HttpStatusCode.BadGateway, "Ambiguous")]
+    [InlineData(HttpStatusCode.GatewayTimeout, "Ambiguous")]
+    [InlineData(null, "Ambiguous")]
+    public async Task Outbox_classifies_submissions_without_replaying(HttpStatusCode? status, string expected)
+    {
+        var fake = new FakeTransport("api.mailgun.net", status);
+        using var services = CreateServices("US", fake);
+        using var scope = services.CreateScope();
+        var transport = new EmailTransport(scope.ServiceProvider.GetRequiredService<AccountEmailSender>());
+        var row = new OutgoingEmail { Purpose = EmailPurpose.Verification };
+        var result = await transport.SendAsync(row, new EmailPayload(To, "test", "123456"), default);
+        Assert.Equal(expected, result.Kind.ToString());
+        Assert.Equal(row.Id.ToString("N"), Assert.Single(fake.Messages)["v:delivery_id"]);
+    }
 
     [Theory]
     [InlineData("US", "api.mailgun.net")]

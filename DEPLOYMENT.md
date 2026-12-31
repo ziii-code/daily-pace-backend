@@ -177,3 +177,50 @@ Allow DNS and direct outbound HTTPS over public IPv4 on port 443 to `fcm.googlea
 2. With authentication, check `GET /api/push/public-key` returns the intended public key. Confirm that the frontend serves the service worker over HTTPS and has the routes in [the frontend handoff](BATCH_7_FE_HANDOFF.md).
 3. Local tests used a mock HTTP handler for encrypted, VAPID-signed requests, retries, preference changes and expired-device removal. No external provider or phone was contacted.
 4. A separate authorized device acceptance test is required. With a consenting test account, verify a real notification with the app closed, click routing after authentication, multiple devices, opt-out and continued inbox access. Verify both Android and an installed iOS Home Screen app. Provider acceptance alone does not prove display.
+
+## Batch 8.2 durable account email
+
+The API writes registration, verification, password recovery and password-change mail to MySQL. Intake returns 202 after committing an encrypted request, even for an unknown account. A full intake returns a generic 503 with Retry-After. Outbox saturation rolls back registration or the credential change and returns 503. Mailgun acceptance does not confirm inbox delivery.
+
+### Railway settings
+
+Keep the current `EmailVerification__Provider=Mailgun`, `EmailVerification__Mailgun__ApiKey`, `EmailVerification__Mailgun__Domain`, `EmailVerification__Mailgun__Region`, `EmailVerification__Mailgun__From` and `EmailVerification__HmacKey`. The HTTP timeout remains 10 seconds. Set these service variables together on rollout. Replace the key placeholder with a sealed secret.
+
+```dotenv
+EmailOutbox__Enabled=true
+EmailOutbox__ActiveKeyId=v1
+EmailOutbox__Keys__v1=<base64-of-32-independent-random-bytes>
+EmailOutbox__PollSeconds=5
+EmailOutbox__BatchSize=20
+EmailOutbox__MaxConcurrency=4
+EmailOutbox__LeaseSeconds=60
+EmailOutbox__MaxAttempts=5
+EmailOutbox__MaxPendingPerPurpose=128
+EmailOutbox__MaxActiveDeliveries=1000
+EmailOutbox__RetentionDays=7
+```
+
+Generate 32 random bytes with a cryptographically secure password manager or secret manager and encode as standard Base64. Provision the secret separately for each environment. Keep a recoverable copy in the secret manager. Never print, commit, share with the frontend or reuse JWT, VAPID, provider or OTP keys. Each worker must have the same key ring. For rotation, provision `EmailOutbox__Keys__v2` on every instance first, then change `EmailOutbox__ActiveKeyId` to `v2`. Keep v1 until no nonterminal row uses it, old writers are gone and the backup recovery policy allows removal. Never replace a version in place. Restore a missing version before retry limits or expiry. Setting Enabled to false pauses processing. Do this only with email-producing traffic quiesced. There is no synchronous fallback.
+
+### Controlled rollout
+
+1. Back up MySQL. Verify the migration history ends at `20261226180000_PersonalRemindersAndWebPush`. Review the additive migration script using the migration procedure above. Avoid mixed versions by quiescing authentication writes and allowing both old in-memory queues and in-flight sends to drain.
+2. Run `dotnet /app/Pace.Api.dll --migrate` from the reviewed image with the separate migration connection. Verify `20261231125026_DurableEmailDelivery` and three seeded counters (1 verification, 2 recovery, 3 outbound). Coordinate the runtime grants before starting the new API. Do not give the application DDL rights.
+3. With a DBA connection, verify the actual database and the exact runtime account host. Substitute both placeholders below for the verified values. Preserve existing grants.
+
+```sql
+GRANT SELECT, INSERT, UPDATE, DELETE ON `<database>`.`EmailDeliveryRequests` TO 'pace_runtime'@'<host>';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `<database>`.`EmailOutbox` TO 'pace_runtime'@'<host>';
+GRANT SELECT, UPDATE ON `<database>`.`EmailCapacityCounters` TO 'pace_runtime'@'<host>';
+SHOW GRANTS FOR 'pace_runtime'@'<host>';
+```
+
+4. Start the new API with dispatch enabled, verify live and ready endpoints, and check the worker depth and oldest age. Check registration, resend, recovery and password-change notices with controlled accounts before reopening traffic. Confirm that provider acceptance clears ciphertext and attempts stop. Leave domains, cookie policy and ingress unchanged.
+
+### Operations and rollback
+
+Monitor backlog, oldest age, retries, provider credential pauses, missing keys, ambiguous results and counter drift. Alert on sustained backlog, polling errors, failed work and any ambiguous send. Look up the opaque outbox Id (32 hexadecimal digits without hyphens) in Mailgun Events using the `delivery_id` user variable. A lost response or expired sending lease becomes terminal Ambiguous. Compare available provider evidence with that ID and record the outcome in the incident log. Never requeue it, even when evidence is absent. A user can request a fresh OTP under the normal limits. A provider can still deliver a previously accepted message after the code becomes invalid.
+
+Pending intake expires in two minutes. OTP mail keeps its original ten-minute deadline and is suppressed below 30 seconds remaining. Password-change notices expire after 24 hours. Retries use 15, 30, 60 and 120 seconds plus up to 20 percent jitter, respecting longer Retry-After within the deadline. Terminal processing erases encrypted content and key metadata. Cleanup removes terminal rows in batches after seven days. Database backups and binlogs follow their own retention schedules.
+
+For rollback, stop new authentication writes and drain active work first. Resolve any uncertain sends as above. Stop every new worker before bringing back older API instances. Preserve the additive tables, key versions, counters and migration history. If draining is impossible, keep writes paused and recover the new worker first. Never replay old rows through the legacy queues. Do not run a down migration against pending work.
