@@ -22,7 +22,7 @@ internal sealed class BrowserSessionAuthentication(IOptionsMonitor<Authenticatio
     public static bool HasAllowedOrigin(HttpRequest request, IHostEnvironment environment)
     {
         var origin = request.Headers.Origin;
-        return origin.Count == 1 && (origin[0] == "https://daily-pace.vercel.app" ||
+        return origin.Count == 1 && (origin[0] is DeploymentHosting.CustomOrigin or DeploymentHosting.VercelOrigin ||
             (environment.IsDevelopment() && origin[0] is ("https://localhost:5173" or "https://localhost:7209")));
     }
 

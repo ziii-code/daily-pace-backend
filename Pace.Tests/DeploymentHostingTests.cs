@@ -28,10 +28,13 @@ public sealed class DeploymentHostingTests
     [InlineData("RemoteDevelopment", true)]
     [InlineData("Production", false)]
     [InlineData("Staging", false)]
-    public async Task Cors_allows_vercel_and_limits_localhost_to_development(string environment, bool allowLocalhost)
+    public async Task Cors_allows_both_frontends_and_limits_localhost_to_development(string environment, bool allowLocalhost)
     {
         await using var app = await StartAsync(configureProxy: false, environment);
         using var client = app.GetTestClient();
+        await CheckPreflight("https://dailypace.com.ng", true);
+        await CheckPreflight("http://dailypace.com.ng", false);
+        await CheckPreflight("https://dailypace.com.ng.attacker.invalid", false);
         await CheckPreflight("https://daily-pace.vercel.app", true);
         await CheckPreflight("http://localhost:5173", allowLocalhost);
         await CheckPreflight("http://localhost:5174", false);
@@ -85,9 +88,13 @@ public sealed class DeploymentHostingTests
     }
 
     [Theory]
-    [InlineData("Production", null, null, "pace-test.up.railway.app;healthcheck.railway.app")]
-    [InlineData("RemoteDevelopment", "proxy.example.invalid", null, "pace-test.up.railway.app;healthcheck.railway.app")]
-    [InlineData("RemoteDevelopment", null, "192.0.2.30", "pace-test.up.railway.app;healthcheck.railway.app")]
+    [InlineData("Production", null, null, "daily-pace-backend-production.up.railway.app;healthcheck.railway.app")]
+    [InlineData("RemoteDevelopment", "proxy.example.invalid", null, "daily-pace-backend-production.up.railway.app;healthcheck.railway.app")]
+    [InlineData("RemoteDevelopment", null, "192.0.2.30", "daily-pace-backend-production.up.railway.app;healthcheck.railway.app")]
+    [InlineData("RemoteDevelopment", null, null, "daily-pace-backend-production.up.railway.app;healthcheck.railway.app;*")]
+    [InlineData("RemoteDevelopment", null, null, "daily-pace-backend-production.up.railway.app;healthcheck.railway.app;other.up.railway.app")]
+    [InlineData("RemoteDevelopment", null, null, "daily-pace-backend-production.up.railway.app;healthcheck.railway.app;api.dailypace.com.ng.evil.invalid")]
+    [InlineData("RemoteDevelopment", null, null, "daily-pace-backend-production.up.railway.app;healthcheck.railway.app;daily-pace-backend-production.up.railway.app")]
     [InlineData("RemoteDevelopment", null, null, "*")]
     public void Railway_mode_rejects_an_incompatible_transport_boundary(string environment, string? tcpProxy,
         string? knownProxy, string allowedHosts)
@@ -96,7 +103,7 @@ public sealed class DeploymentHostingTests
         builder.Configuration["RailwayIngress:Enabled"] = "true";
         builder.Configuration["RAILWAY_ENVIRONMENT_ID"] = Guid.NewGuid().ToString();
         builder.Configuration["RAILWAY_SERVICE_ID"] = Guid.NewGuid().ToString();
-        builder.Configuration["RAILWAY_PUBLIC_DOMAIN"] = "pace-test.up.railway.app";
+        builder.Configuration["RAILWAY_PUBLIC_DOMAIN"] = "daily-pace-backend-production.up.railway.app";
         builder.Configuration["RAILWAY_TCP_PROXY_DOMAIN"] = tcpProxy;
         builder.Configuration["PORT"] = "8080";
         builder.Configuration["AllowedHosts"] = allowedHosts;

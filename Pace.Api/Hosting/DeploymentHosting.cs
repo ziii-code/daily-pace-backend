@@ -8,6 +8,8 @@ namespace Pace.Api.Hosting;
 
 public static class DeploymentHosting
 {
+    internal const string CustomOrigin = "https://dailypace.com.ng";
+    internal const string VercelOrigin = "https://daily-pace.vercel.app";
     public const string CorsPolicy = "DailyPaceFrontend";
     public const string LivePath = "/health/live";
     public const string ReadyPath = "/health/ready";
@@ -58,7 +60,7 @@ public static class DeploymentHosting
 
         services.AddCors(options => options.AddPolicy(CorsPolicy, policy =>
         {
-            policy.WithOrigins("https://daily-pace.vercel.app")
+            policy.WithOrigins(CustomOrigin, VercelOrigin)
                 .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
                 .WithHeaders("Authorization", "Content-Type");
             if (environment.IsDevelopment() || environment.IsEnvironment("RemoteDevelopment"))

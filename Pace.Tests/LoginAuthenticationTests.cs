@@ -25,22 +25,63 @@ public sealed class LoginAuthenticationTests
 {
     private const string Password = " test only spaced password ";
 
-    [Fact]
-    public async Task Railway_transport_keeps_host_and_authentication_checks_independent_of_forwarded_headers()
+    [Theory]
+    [InlineData("https://dailypace.com.ng")]
+    [InlineData("https://daily-pace.vercel.app")]
+    public async Task Browser_session_requires_exact_origin_and_matching_csrf(string origin)
+    {
+        var account = Account("browser", verified: true);
+        await using var app = await StartAsync(new TestLoginStore(account), railway: true);
+        using var client = app.GetTestClient();
+        client.BaseAddress = new Uri("http://api.dailypace.com.ng");
+        const string route = "/api/web-session";
+        const string foreign = "https://dailypace.com.ng.evil.invalid";
+        client.DefaultRequestHeaders.Add("Origin", foreign);
+        var body = new LoginRequest { Email = account.Email, Password = Password };
+        using var denied = await client.PostAsJsonAsync(route, body);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        client.DefaultRequestHeaders.Clear();
+        client.DefaultRequestHeaders.Add("Origin", origin);
+        using var login = await client.PostAsJsonAsync(route, body);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var csrf = (await login.Content.ReadFromJsonAsync<BrowserSessionResponse>())!.CsrfToken;
+        client.DefaultRequestHeaders.Clear();
+        client.DefaultRequestHeaders.Add("Cookie", login.Headers.GetValues("Set-Cookie").Single().Split(';')[0]);
+        await Logout(foreign, csrf, HttpStatusCode.Forbidden);
+        await Logout(origin, null, HttpStatusCode.Forbidden);
+        await Logout(origin, BrowserSessionSecrets.Create(), HttpStatusCode.Forbidden);
+        await Logout(origin, csrf, HttpStatusCode.NoContent);
+
+        async Task Logout(string source, string? token, HttpStatusCode expected)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Delete, route);
+            request.Headers.Add("Origin", source);
+            if (token != null) request.Headers.Add("X-CSRF-Token", token);
+            using var response = await client.SendAsync(request);
+            Assert.Equal(expected, response.StatusCode);
+        }
+    }
+
+    [Theory]
+    [InlineData("api.dailypace.com.ng")]
+    [InlineData("daily-pace-backend-production.up.railway.app")]
+    public async Task Railway_transport_keeps_host_and_authentication_checks_independent_of_forwarded_headers(string host)
     {
         var account = Account("railway-auth", verified: true);
         var store = new TestLoginStore(account);
         await using var app = await StartAsync(store, railway: true);
         using var client = app.GetTestClient();
-        client.BaseAddress = new Uri("http://pace-test.up.railway.app");
+        client.BaseAddress = new Uri($"http://{host}");
         client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
         client.DefaultRequestHeaders.Add("X-Real-IP", "203.0.113.31");
-        client.DefaultRequestHeaders.Add("X-Forwarded-Host", "pace-test.up.railway.app");
+        client.DefaultRequestHeaders.Add("X-Forwarded-Host", "daily-pace-backend-production.up.railway.app");
 
         using var wrongHost = await client.GetAsync("http://unknown.example.invalid/api/auth/me");
         Assert.Equal(HttpStatusCode.BadRequest, wrongHost.StatusCode);
         using var healthHost = await client.GetAsync("http://healthcheck.railway.app/api/auth/me");
         Assert.Equal(HttpStatusCode.BadRequest, healthHost.StatusCode);
+        using var invalidProbe = await client.PostAsync("http://healthcheck.railway.app/health/live", null);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidProbe.StatusCode);
         using var denied = await Me(client, null);
         Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
 
@@ -60,7 +101,7 @@ public sealed class LoginAuthenticationTests
     {
         await using var app = await StartAsync(new TestLoginStore(), railway: true);
         using var client = app.GetTestClient();
-        client.BaseAddress = new Uri("http://pace-test.up.railway.app");
+        client.BaseAddress = new Uri("http://daily-pace-backend-production.up.railway.app");
         for (var index = 0; index < 121; index++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, index < 31 ? "/limited" : "/unpartitioned");
@@ -85,7 +126,7 @@ public sealed class LoginAuthenticationTests
         var second = Account("railway-second", verified: true);
         await using var app = await StartAsync(new TestLoginStore(first, second), railway: true);
         using var client = app.GetTestClient();
-        client.BaseAddress = new Uri("http://pace-test.up.railway.app");
+        client.BaseAddress = new Uri("http://daily-pace-backend-production.up.railway.app");
         async Task<string> SignIn(User user)
         {
             using var response = await Login(client, user.Email, Password);
@@ -314,16 +355,17 @@ public sealed class LoginAuthenticationTests
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<ILoginStore>(store);
         builder.Services.AddSingleton<ISessionStore>(store);
+        builder.Services.AddSingleton<IBrowserSessionStore>(store);
         builder.Services.AddPaceAuthentication(Config(settings ?? Settings()));
         if (railway)
         {
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["RailwayIngress:Enabled"] = "true", ["PORT"] = "8080",
-                ["RAILWAY_PUBLIC_DOMAIN"] = "pace-test.up.railway.app",
+                ["RAILWAY_PUBLIC_DOMAIN"] = "api.dailypace.com.ng",
                 ["RAILWAY_SERVICE_ID"] = Guid.NewGuid().ToString(),
                 ["RAILWAY_ENVIRONMENT_ID"] = Guid.NewGuid().ToString(),
-                ["AllowedHosts"] = "pace-test.up.railway.app;healthcheck.railway.app"
+                ["AllowedHosts"] = "api.dailypace.com.ng;daily-pace-backend-production.up.railway.app;healthcheck.railway.app"
             });
             Assert.True(RailwayIngress.Configure(builder));
             builder.Services.AddDeploymentHosting(builder.Configuration, builder.Environment);
@@ -419,10 +461,18 @@ public sealed class LoginAuthenticationTests
         public void Advance() => timestamp += 60;
     }
 
-    private sealed class TestLoginStore(params User[] accounts) : ILoginStore, ISessionStore
+    private sealed class TestLoginStore(params User[] accounts) : ILoginStore, ISessionStore, IBrowserSessionStore
     {
         private Guid disabled;
         private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, UserSession> sessions = new();
+
+        public async Task<BrowserSessionIdentity?> FindAsync(byte[] digest, DateTime now, CancellationToken cancellationToken)
+        {
+            var session = sessions.Values.SingleOrDefault(s => s.BrowserCredentialHash?.SequenceEqual(digest) == true);
+            if (session is null) return null;
+            var profile = await FindEligibleProfileAsync(session.UserId, session.Id, now, cancellationToken);
+            return profile is null ? null : new BrowserSessionIdentity(session.Id, profile, session.ExpiresAt);
+        }
 
         public void Disable(Guid id) => disabled = id;
 
@@ -448,6 +498,11 @@ public sealed class LoginAuthenticationTests
         public Task<(UserSession Session, RefreshToken Token)?> FindTrackedAsync(Guid userId, byte[] digest,
             CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task RevokeAsync(Guid userId, Guid? sessionId, DateTime now, string reason,
-            CancellationToken cancellationToken) => throw new NotSupportedException();
+            CancellationToken cancellationToken)
+        {
+            if (sessionId is { } id && sessions.TryGetValue(id, out var session) && session.UserId == userId)
+                sessions.TryRemove(id, out _);
+            return Task.CompletedTask;
+        }
     }
 }

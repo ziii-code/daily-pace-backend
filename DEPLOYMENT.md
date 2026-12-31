@@ -17,9 +17,18 @@ Create a service from the repository root and use the Dockerfile builder. Leave 
 | `RailwayIngress__Enabled` | Set `true` only for the Railway remote development configuration below. Normal deployments retain explicit HTTPS and proxy checks. |
 | `Swagger__Enabled` | Set `true` in `RemoteDevelopment` to expose `/swagger` and `/openapi/v1.json`. Local `Development` defaults to enabled. Production always disables both. |
 
-For Railway remote development, enable `RailwayIngress__Enabled=true`, set both environment names to `RemoteDevelopment`, and use one Railway-generated HTTPS hostname. Set `AllowedHosts` to exactly that hostname and `healthcheck.railway.app`. Railway supplies `RAILWAY_PUBLIC_DOMAIN`, `RAILWAY_SERVICE_ID`, `RAILWAY_ENVIRONMENT_ID`, and `PORT`. Keep the backend and MySQL free of public TCP proxies. Verify those settings before each rollout. Use the HTTPS API URL directly from Vercel.
+For Railway remote development, keep both environment names at `RemoteDevelopment`. After review, deploy the compatible build and the following settings together. Earlier builds reject the three-host list.
 
-This mode relies on Railway's TLS termination for public HTTP ingress and encrypted WireGuard transport to the API, including traffic on the private network. The API listener receives internal HTTP and ignores forwarding headers. Same-environment callers may be able to reach the API and set a valid Host, but cannot change abuse partitions or bypass JWT and session validation by sending headers. The healthcheck hostname can reach only the health endpoints. The public hostname sends HSTS. This mode assumes there is no separate unencrypted route to the API. Use a private Railway MySQL address and verified runtime permissions as before.
+```dotenv
+RailwayIngress__Enabled=true
+AllowedHosts=api.dailypace.com.ng;daily-pace-backend-production.up.railway.app;healthcheck.railway.app
+```
+
+Railway supplies `RAILWAY_PUBLIC_DOMAIN`, `RAILWAY_SERVICE_ID`, `RAILWAY_ENVIRONMENT_ID`, and `PORT`. The public domain must be one of the two listed API hosts and present in `AllowedHosts`. The health host is mandatory. Only configured API hosts accept application traffic. Keep both domain mappings and TLS certificates active during transition. Keep the backend and MySQL free of public TCP proxies.
+
+Verify HTTPS GET `/health/live` and `/health/ready` on both API hosts before switching the Vercel rewrite. Test login and CSRF-protected logout through each frontend. Rolling back to the previous binary requires restoring the Railway-generated primary domain and its original two-host configuration first.
+
+This mode relies on Railway's TLS termination for public HTTP ingress and encrypted WireGuard transport to the API, including traffic on the private network. The API listener receives internal HTTP and ignores forwarding headers. Same-environment callers may be able to reach the API and set a valid Host, but cannot change abuse partitions or bypass JWT and session validation by sending headers. The healthcheck hostname can reach only the health endpoints. Each API hostname sends HSTS. This mode assumes there is no separate unencrypted route to the API. Use a private Railway MySQL address and verified runtime permissions as before.
 
 Remote development uses a shared budget of 120 requests per minute and 16 concurrent requests before JWT authentication, with health probes exempt. Existing credential limits still apply per account or normalized login email, with a shared address budget in this mode. Endpoint limits use the validated account ID when available and a shared anonymous bucket otherwise. A hostile client can exhaust the shared allowance and cause temporary 429 responses, but cannot obtain a new allowance by spoofing client IP headers. Run one replica so the in-memory limits are shared. Public production requires a separate ingress and abuse-control review.
 
@@ -27,7 +36,9 @@ Outside this mode, keep the existing explicit proxy allowlist and HTTPS enforcem
 
 Sources [Railway public networking](https://docs.railway.com/networking/public-networking/specs-and-limits), [Railway private transport](https://docs.railway.com/networking/private-networking/how-it-works), and [ASP.NET Core forwarded-header trust](https://learn.microsoft.com/en-us/aspnet/core/breaking-changes/8/forwarded-headers-unknown-proxies?view=aspnetcore-10.0).
 
-CORS allows `https://daily-pace.vercel.app` to make API requests with bearer authorization and content-type headers. Preview URLs require an explicit policy change.
+CORS allows `https://dailypace.com.ng` and `https://daily-pace.vercel.app` to make API requests with bearer authorization and content-type headers. Preview URLs require an explicit policy change.
+
+In the Vercel frontend project, add `www.dailypace.com.ng` as a redirect domain. Configure the DNS record Vercel specifies and verify TLS issuance. Set a permanent 308 redirect to `https://dailypace.com.ng`, preserving the path and query string. Check both HTTP and HTTPS with a nested URL before rollout. Keep `www` out of CORS, browser session origins and API hosts.
 
 ## Secrets and service settings
 

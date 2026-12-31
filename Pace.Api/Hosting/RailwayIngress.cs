@@ -7,7 +7,12 @@ namespace Pace.Api.Hosting;
 public sealed class RailwayIngress : IDisposable
 {
     private static readonly object TransportKey = new();
-    private readonly string publicHost;
+    private const string HealthHost = "healthcheck.railway.app";
+    private readonly HashSet<string> apiHosts;
+
+    private static bool IsApiHost(string host) =>
+        host.Equals("api.dailypace.com.ng", StringComparison.OrdinalIgnoreCase) ||
+        host.Equals("daily-pace-backend-production.up.railway.app", StringComparison.OrdinalIgnoreCase);
     private readonly SlidingWindowRateLimiter requestBudget = new(new()
     {
         PermitLimit = 120,
@@ -17,7 +22,8 @@ public sealed class RailwayIngress : IDisposable
     });
     private readonly ConcurrencyLimiter concurrentRequests = new(new() { PermitLimit = 16, QueueLimit = 0 });
 
-    private RailwayIngress(string publicHost) => this.publicHost = publicHost;
+    private RailwayIngress(string[] hosts) =>
+        apiHosts = hosts.Where(IsApiHost).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     public static bool Configure(WebApplicationBuilder builder)
     {
@@ -28,17 +34,17 @@ public sealed class RailwayIngress : IDisposable
         }
 
         var publicHost = settings["RAILWAY_PUBLIC_DOMAIN"];
-        var hosts = settings["AllowedHosts"]?.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var hosts = settings["AllowedHosts"]?.Split(';', StringSplitOptions.TrimEntries);
         if (!builder.Environment.IsEnvironment("RemoteDevelopment") ||
             !Guid.TryParse(settings["RAILWAY_ENVIRONMENT_ID"], out _) ||
             !Guid.TryParse(settings["RAILWAY_SERVICE_ID"], out _) ||
             !string.IsNullOrWhiteSpace(settings["RAILWAY_TCP_PROXY_DOMAIN"]) ||
             string.IsNullOrWhiteSpace(settings["PORT"]) ||
-            string.IsNullOrWhiteSpace(publicHost) || Uri.CheckHostName(publicHost) != UriHostNameType.Dns ||
-            !publicHost.EndsWith(".up.railway.app", StringComparison.OrdinalIgnoreCase) ||
-            hosts is not { Length: 2 } ||
+            string.IsNullOrWhiteSpace(publicHost) || !IsApiHost(publicHost) ||
+            hosts is null || hosts.Any(host => !IsApiHost(host) && !host.Equals(HealthHost, StringComparison.OrdinalIgnoreCase)) ||
+            hosts.Distinct(StringComparer.OrdinalIgnoreCase).Count() != hosts.Length ||
             !hosts.Contains(publicHost, StringComparer.OrdinalIgnoreCase) ||
-            !hosts.Contains("healthcheck.railway.app", StringComparer.OrdinalIgnoreCase))
+            !hosts.Contains(HealthHost, StringComparer.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
                 "Railway ingress requires RemoteDevelopment, Railway service metadata, and exact public and healthcheck hosts.");
@@ -50,7 +56,7 @@ public sealed class RailwayIngress : IDisposable
             throw new InvalidOperationException("Railway ingress cannot be combined with trusted forwarding peers.");
         }
 
-        builder.Services.AddSingleton(_ => new RailwayIngress(publicHost));
+        builder.Services.AddSingleton(_ => new RailwayIngress(hosts));
         builder.Services.PostConfigure<ForwardedHeadersOptions>(options => options.ForwardedHeaders = ForwardedHeaders.None);
         return true;
     }
@@ -61,12 +67,12 @@ public sealed class RailwayIngress : IDisposable
         app.Use(async (context, next) =>
         {
             var host = context.Request.Host.Host;
-            if (string.Equals(host, ingress.publicHost, StringComparison.OrdinalIgnoreCase))
+            if (ingress.apiHosts.Contains(host))
             {
                 context.Items[TransportKey] = true;
                 context.Response.Headers.StrictTransportSecurity = "max-age=2592000";
             }
-            else if (!string.Equals(host, "healthcheck.railway.app", StringComparison.OrdinalIgnoreCase) ||
+            else if (!string.Equals(host, HealthHost, StringComparison.OrdinalIgnoreCase) ||
                 !DeploymentHosting.IsHealthProbe(context.Request))
             {
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;

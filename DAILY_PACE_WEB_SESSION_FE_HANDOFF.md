@@ -37,14 +37,14 @@ Use the existing relative product API paths for financial, profile, and picture 
 
 ## Vercel routing
 
-Deploy the web app on the approved origin `https://daily-pace.vercel.app`. Configure an external HTTPS rewrite to a fixed upstream, before the SPA fallback. A rewrite retains the frontend origin in the browser URL.
+After the compatible API rollout, serve the web app on `https://dailypace.com.ng` and retain `https://daily-pace.vercel.app`. Each origin requires its own login because session cookies are host-only. Keep the existing Railway upstream until both API domains pass health checks. Configure an external HTTPS rewrite to a fixed upstream, before the SPA fallback. A rewrite retains the frontend origin in the browser URL.
 
 ```json
 {
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://daily-pace-backend-production.up.railway.app/api/:path*"
+      "destination": "https://api.dailypace.com.ng/api/:path*"
     }
   ]
 }
