@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -109,6 +110,9 @@ public static class DependencyInjection
         services.AddScoped<ISessionStore>(provider => provider.GetRequiredService<SessionStore>());
         services.AddScoped<IBrowserSessionStore>(provider => provider.GetRequiredService<SessionStore>());
         services.AddSingleton<IRefreshTokenSecrets, RefreshTokenSecrets>();
-        return services.AddDbContext<PaceDbContext>(options => options.UseMySQL(connectionString));
+        // A duplicate-key exception includes the submitted email even with EF sensitive
+        // logging off. Replace the raw failure event with a category-only diagnostic.
+        return services.AddDbContext<PaceDbContext>(options => options.UseMySQL(connectionString)
+            .ConfigureWarnings(w => w.Ignore(CoreEventId.SaveChangesFailed)));
     }
 }

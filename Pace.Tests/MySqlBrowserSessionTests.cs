@@ -45,6 +45,15 @@ public sealed class MySqlBrowserSessionTests
 
         try
         {
+            var pending = await Register(verify: false);
+            var challengeId = Guid.NewGuid();
+            var protector = scope.ServiceProvider.GetRequiredService<IVerificationCodeProtector>();
+            db.EmailVerificationCodes.Add(new EmailVerificationCode(challengeId, pending.Id,
+                protector.Digest(pending.Id, challengeId, "123456"), clock.GetUtcNow().UtcDateTime, false));
+            await db.SaveChangesAsync();
+            await CheckOtpPrivacy("verify-email", pending.Email, "654321");
+            using var verified = await client.PostAsJsonAsync("/api/auth/verify-email", new { pending.Email, code = "123456" });
+            Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
             var owner = await Register();
             var stranger = await Register();
             using var anonymous = await Send(client, HttpMethod.Get, Route);
@@ -133,6 +142,7 @@ public sealed class MySqlBrowserSessionTests
             {
                 var recovery = recoveryScope.ServiceProvider.GetRequiredService<PasswordResetService>();
                 await recovery.IssueAsync(owner.Email, default);
+                await CheckOtpPrivacy("verify-reset-code", owner.Email, emailSender.Code == "654321" ? "123456" : "654321");
                 var grant = await recovery.VerifyAsync(owner.Email, emailSender.Code!, default);
                 Assert.NotNull(grant);
                 Assert.True(await recovery.ResetAsync(grant.ResetToken, "recovered fixture password", default));
@@ -173,7 +183,27 @@ public sealed class MySqlBrowserSessionTests
             return (cookie, (await response.Content.ReadFromJsonAsync<BrowserSessionResponse>())!);
         }
 
-        async Task<RegistrationResponse> Register()
+        async Task CheckOtpPrivacy(string route, string known, string code)
+        {
+            string? expected = null;
+            foreach (var email in new[] { known, "unknown@example.invalid" })
+            {
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                using var response = await client.PostAsJsonAsync("/api/auth/" + route, new { email, code });
+                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+                Assert.True(elapsed.ElapsedMilliseconds >= 190);
+                Assert.True(response.Headers.CacheControl?.NoStore);
+                var body = await response.Content.ReadAsStringAsync();
+                using var json = JsonDocument.Parse(body);
+                var errors = json.RootElement.GetProperty("errors").GetRawText();
+                expected ??= errors;
+                Assert.Equal(expected, errors);
+                Assert.DoesNotContain(email, body);
+                Assert.DoesNotContain(code, errors);
+            }
+        }
+
+        async Task<RegistrationResponse> Register(bool verify = true)
         {
             var registered = await scope.ServiceProvider.GetRequiredService<RegistrationService>().RegisterAsync(new()
             {
@@ -182,7 +212,7 @@ public sealed class MySqlBrowserSessionTests
             });
             var profile = registered.Account!;
             accounts.Add(profile);
-            (await db.Users.SingleAsync(row => row.Id == profile.Id)).VerifyEmail(clock.GetUtcNow().UtcDateTime);
+            if (verify) (await db.Users.SingleAsync(row => row.Id == profile.Id)).VerifyEmail(clock.GetUtcNow().UtcDateTime);
             await db.SaveChangesAsync();
             return profile;
         }
@@ -204,6 +234,8 @@ public sealed class MySqlBrowserSessionTests
             builder.Services.AddEmailVerification(builder.Configuration, development: true);
             builder.Services.AddSingleton<TimeProvider>(clock);
             builder.Services.AddScoped<RegistrationService>();
+            builder.Services.AddSingleton<IEmailIntake, TestEmailIntake>();
+            builder.Services.AddSingleton<Pace.Api.Hosting.EmailThrottle>();
             builder.Services.AddSingleton<IPasswordRecoveryEmailSender>(emailSender);
             builder.Services.AddPaceAuthentication(builder.Configuration);
             var app = builder.Build();

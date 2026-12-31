@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Pace.Domain.Entities;
 using Pace.Application.Accounts;
 using Pace.Infrastructure.Email.Outbox;
@@ -10,10 +11,14 @@ public class PaceDbContext : DbContext
     private readonly int deliveryLimit;
 
     public PaceDbContext(
-        DbContextOptions<PaceDbContext> options, EmailOptions? emailOptions = null)
+        DbContextOptions<PaceDbContext> options, EmailOptions? emailOptions = null,
+        ILogger<PaceDbContext>? logger = null)
         : base(options)
     {
         deliveryLimit = emailOptions?.MaxActiveDeliveries ?? 1000;
+        if (logger != null)
+            SaveChangesFailed += (_, failure) => logger.LogError("Database write failed ({FailureType})",
+                failure.Exception.GetBaseException().GetType().Name);
     }
 
     public DbSet<User> Users => Set<User>();

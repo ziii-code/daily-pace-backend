@@ -1,5 +1,7 @@
 # Deploying Daily Pace to Railway
 
+Use the [Batch 8 deployment checklist](BATCH_8_DEPLOYMENT_CHECKLIST.md) for coordinated migration, secrets, grants, smoke testing and rollback.
+
 The repository root Dockerfile builds the .NET 10 API for Linux. It keeps the Oracle MySQL EF Core provider and includes the Linux SkiaSharp library used for profile pictures.
 
 ## Railway service

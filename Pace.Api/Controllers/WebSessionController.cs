@@ -15,6 +15,7 @@ public sealed class WebSessionController(LoginService login, ICredentialBudget t
     SessionService sessions, IHostEnvironment environment) : ControllerBase
 {
     [HttpPost]
+    [CredentialFailureDelay]
     [AllowAnonymous]
     [EndpointSummary("Sign in to the browser and issue an HttpOnly session cookie")]
     [ProducesResponseType<BrowserSessionResponse>(StatusCodes.Status200OK)]

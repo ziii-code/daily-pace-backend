@@ -3,11 +3,13 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Pace.Application.Accounts;
 using Pace.Api.Hosting;
+using Pace.Api.Authentication;
 using AccountUser = Pace.Domain.Entities.User;
 
 namespace Pace.Api.Controllers;
 
 [ApiController]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [AllowAnonymous]
 [EnableRateLimiting("password-reset")]
 [Route("api/auth")]
@@ -38,8 +40,8 @@ public sealed class PasswordResetController(IEmailIntake requests, PasswordReset
     }
 
     [HttpPost("verify-reset-code")]
+    [CredentialFailureDelay]
     [EmailBudget]
-    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [EndpointSummary("Exchange a valid reset code for a one-time reset token")]
     [ProducesResponseType<ResetGrantResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -58,6 +60,7 @@ public sealed class PasswordResetController(IEmailIntake requests, PasswordReset
     }
 
     [HttpPost("reset-password")]
+    [CredentialFailureDelay]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     [EndpointSummary("Change the password and revoke all existing sessions")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

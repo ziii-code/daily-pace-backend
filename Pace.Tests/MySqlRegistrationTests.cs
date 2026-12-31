@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using MySql.Data.MySqlClient;
 using Pace.Application.Accounts;
 using Pace.Infrastructure;
@@ -24,6 +25,8 @@ public sealed class MySqlRegistrationTests
             $"Registration tests require TCP loopback and the dedicated {TestDatabase} database.");
 
         var services = new ServiceCollection();
+        var logs = new RegistrationLogs();
+        services.AddLogging(builder => builder.AddProvider(logs));
         services.AddInfrastructure(connection.ConnectionString);
         services.AddScoped<RegistrationService>();
         await using var provider = services.BuildServiceProvider();
@@ -44,6 +47,10 @@ public sealed class MySqlRegistrationTests
             Assert.Single(results, result => result.EmailConflict);
             var user = await context.Users.SingleAsync(user => user.NormalizedEmail == normalizedEmail);
             Assert.Equal(success.Account!.Id, user.Id);
+            Assert.Contains(logs.Messages, m => m.StartsWith("Database write failed (", StringComparison.Ordinal));
+            Assert.False(logs.Messages.Any(message =>
+                message.Contains(email, StringComparison.OrdinalIgnoreCase) || message.Contains(password) ||
+                message.Contains(user.PasswordHash)), "Registration logs exposed account data.");
             Assert.False(user.IsEmailVerified);
             var preferences = await context.UserPreferences.SingleAsync(settings => settings.UserId == user.Id);
             Assert.Equal("system", preferences.Theme);
@@ -61,6 +68,17 @@ public sealed class MySqlRegistrationTests
             await context.Database.ExecuteSqlInterpolatedAsync(
                 $"DELETE FROM Users WHERE NormalizedEmail = {normalizedEmail}");
         }
+    }
+
+    private sealed class RegistrationLogs : ILoggerProvider, ILogger
+    {
+        public readonly System.Collections.Concurrent.ConcurrentQueue<string> Messages = new();
+        public ILogger CreateLogger(string categoryName) => this;
+        public void Dispose() { }
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel level) => true;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? error,
+            Func<TState, Exception?, string> format) => Messages.Enqueue(format(state, error) + error);
     }
 
     private static async Task<RegistrationResult> RegisterAsync(

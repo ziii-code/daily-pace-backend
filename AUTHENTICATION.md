@@ -55,9 +55,21 @@ To test device logout, log in twice. Call logout with the first session’s curr
 
 Serialize refresh calls for each session and atomically replace the stored credentials when a response arrives. Under strict reuse detection, a concurrent replay or a retry after a lost refresh response can revoke the session, requiring a fresh login. The API retains consumed-token digests for reuse detection. Login and refresh update session activity. Refresh and device logout work independently of access-token expiry and share a 30-request-per-minute budget per connecting IP.
 
+## Batch 8 authentication privacy
+
+The API keeps the existing status codes and JSON shapes. Login uses a dummy password hash for missing accounts. Validly formed rejected login, refresh, verification and reset credentials receive a minimum 200 ms action duration (HTTP 400 or 401). This delay runs after account locks are released. It reduces differences from early returns. It cannot hide slow database operations or guarantee identical network timing. Input validation, 429 and 503 remain distinct. Registration, verification and recovery responses use no-store. Never cache auth errors or send response bodies, codes, usernames, tokens or credentials to analytics.
+
+Resend and forgot-password commit encrypted intake before looking up the account. Render the same next step for all accepted requests. A 429 indicates budget usage and may reveal recent attempts against a supplied address, irrespective of registration. Honor Retry-After without claiming an account exists. Failed OTP verification continues to use the existing single-use and attempt rules. Reset and password change still revoke sessions and stage a notification in the same transaction.
+
+### Frontend coordination required
+
+Registration still exposes account existence through 201 with an account profile versus 409 for a duplicate. Hiding the text alone leaves both the status and body distinguishable. A future version should agree on one generic acceptance response, an identical verification or sign-in prompt and equivalent processing time for both cases. First remove the frontend dependency on the returned account ID and the duplicate-specific branch. Coordinate rollout across existing clients before changing this contract. Until then avoid automatic address probing and keep account-specific guidance in the mailbox.
+
+See the [Batch 8 deployment checklist](BATCH_8_DEPLOYMENT_CHECKLIST.md).
+
 ## Password recovery
 
-These operations are anonymous and share a 30-request-per-minute budget per connecting IP. They use the existing [email and Mailpit configuration](EMAIL_VERIFICATION.md).
+These operations are anonymous. Each endpoint has its own admission budget. Railway uses a shared address budget and applies separate normalized-email limits to forgot-password and code verification. They use the existing [email and Mailpit configuration](EMAIL_VERIFICATION.md).
 
 | Endpoint | JSON request | Result |
 |---|---|---|

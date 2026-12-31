@@ -4,11 +4,13 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Pace.Application.Accounts;
 using Pace.Api.Hosting;
+using Pace.Api.Authentication;
 using AccountUser = Pace.Domain.Entities.User;
 
 namespace Pace.Api.Controllers;
 
 [ApiController]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/auth")]
 public sealed class AuthController(
     IEmailIntake intake, EmailVerificationService verification) : ControllerBase
@@ -50,6 +52,7 @@ public sealed class AuthController(
     }
 
     [HttpPost("verify-email")]
+    [CredentialFailureDelay]
     [AllowAnonymous]
     [EnableRateLimiting("email-verification")]
     [EmailBudget]

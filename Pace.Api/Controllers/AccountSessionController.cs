@@ -14,6 +14,7 @@ public sealed class AccountSessionController(
     LoginService login, ICredentialBudget throttle, ICurrentUser currentUser, SessionService sessions) : ControllerBase
 {
     [HttpPost("login")]
+    [CredentialFailureDelay]
     [AllowAnonymous]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [EndpointSummary("Sign in and start an independent session")]
@@ -46,6 +47,7 @@ public sealed class AccountSessionController(
     }
 
     [HttpPost("refresh")]
+    [CredentialFailureDelay]
     [AllowAnonymous]
     [EnableRateLimiting("session-tokens")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
