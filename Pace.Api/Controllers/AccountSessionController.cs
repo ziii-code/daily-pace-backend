@@ -11,7 +11,7 @@ namespace Pace.Api.Controllers;
 [ApiController]
 [Route("api/auth")]
 public sealed class AccountSessionController(
-    LoginService login, LoginThrottle throttle, ICurrentUser currentUser, SessionService sessions) : ControllerBase
+    LoginService login, ICredentialBudget throttle, ICurrentUser currentUser, SessionService sessions) : ControllerBase
 {
     [HttpPost("login")]
     [AllowAnonymous]
@@ -20,6 +20,7 @@ public sealed class AccountSessionController(
     [ProducesResponseType<TokenResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<TokenResponse>> Login(LoginRequest request, CancellationToken cancellationToken)
     {
@@ -31,7 +32,8 @@ public sealed class AccountSessionController(
 
         var normalizedEmail = AccountUser.NormalizeEmail(request.Email);
         var address = AbuseProtection.AddressKey(HttpContext);
-        if (!throttle.TryAcquire(address, normalizedEmail, out var retrySeconds))
+        var retrySeconds = await throttle.AcquireAsync(CredentialAction.Login, address, normalizedEmail, cancellationToken);
+        if (retrySeconds > 0)
         {
             AbuseProtection.Rejected(HttpContext, "login", retrySeconds);
             return Problem(statusCode: StatusCodes.Status429TooManyRequests, title: "Too many login attempts.");

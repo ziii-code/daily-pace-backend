@@ -1699,6 +1699,47 @@ namespace Pace.Infrastructure.Persistence.Migrations
                     b.ToTable("EmailOutbox", (string)null);
                 });
 
+            modelBuilder.Entity("Pace.Infrastructure.Persistence.Configurations.CredentialCounter", b =>
+                {
+                    b.Property<int>("Policy")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Bucket")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Digest")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Policy", "Bucket", "Digest");
+
+                    b.HasIndex("Policy", "ExpiresAt");
+
+                    b.ToTable("CredentialCounters", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Policy = 1,
+                            Bucket = 0,
+                            Digest = "",
+                            Attempts = 0
+                        },
+                        new
+                        {
+                            Policy = 2,
+                            Bucket = 0,
+                            Digest = "",
+                            Attempts = 0
+                        });
+                });
+
             modelBuilder.Entity("Pace.Domain.Entities.EmailVerificationCode", b =>
                 {
                     b.HasOne("Pace.Domain.Entities.User", null)

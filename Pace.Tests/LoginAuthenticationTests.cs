@@ -22,7 +22,7 @@ using Pace.Infrastructure.Security;
 
 namespace Pace.Tests;
 
-public sealed class LoginAuthenticationTests
+public sealed partial class LoginAuthenticationTests
 {
     private const string Password = " test only spaced password ";
 
@@ -472,7 +472,8 @@ public sealed class LoginAuthenticationTests
     }
 
     private static async Task<WebApplication> StartAsync(TestLoginStore store,
-        Dictionary<string, string?>? settings = null, CapturingLogger? logs = null, bool railway = false)
+        Dictionary<string, string?>? settings = null, CapturingLogger? logs = null, bool railway = false,
+        string? counterConnection = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -487,12 +488,14 @@ public sealed class LoginAuthenticationTests
             builder.Logging.AddProvider(logs);
         }
         builder.Services.AddControllers().AddJsonOptions(options => options.AllowInputFormatterExceptionMessages = false);
-        builder.Services.AddInfrastructure("Server=127.0.0.1;Database=unused");
+        builder.Services.AddInfrastructure(counterConnection ?? "Server=127.0.0.1;Database=unused");
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<ILoginStore>(store);
         builder.Services.AddSingleton<ISessionStore>(store);
         builder.Services.AddSingleton<IBrowserSessionStore>(store);
         builder.Services.AddPaceAuthentication(Config(settings ?? Settings()));
+        if (counterConnection != null)
+            builder.Services.AddPersistentCredentialCounters(Config(settings!));
         if (railway)
         {
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>

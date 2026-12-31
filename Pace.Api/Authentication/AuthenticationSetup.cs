@@ -13,6 +13,7 @@ public static class AuthenticationSetup
     {
         var tokens = new JwtAccessTokenService(configuration, TimeProvider.System);
         services.AddSingleton<IAccessTokenService>(tokens);
+        services.AddSingleton<ICredentialBudget, LocalCredentialBudget>();
         services.AddSingleton<LoginThrottle>();
         services.AddSingleton<PasswordChangeThrottle>();
         services.AddScoped<LoginService>();

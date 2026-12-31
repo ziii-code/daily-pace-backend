@@ -12,6 +12,7 @@ using Pace.Application.Incomes;
 using Pace.Domain.Preferences;
 using Pace.Domain.Entities;
 using Pace.Infrastructure;
+using Pace.Infrastructure.Security;
 using Pace.Infrastructure.Email.Outbox;
 using Pace.Infrastructure.Persistence;
 using Pace.Infrastructure.Storage;
@@ -206,6 +207,7 @@ builder.Services.AddProfilePictureStorage(builder.Configuration, builder.Environ
     builder.Environment.WebRootPath ?? Path.Combine(builder.Environment.ContentRootPath, "wwwroot"));
 builder.Services.AddEmailVerification(builder.Configuration, builder.Environment.IsDevelopment());
 builder.Services.AddPaceAuthentication(builder.Configuration);
+builder.Services.AddPersistentCredentialCounters(builder.Configuration);
 builder.Services.AddScoped<RegistrationService>();
 builder.Services.AddHostedService<FinancialNotificationWorker>();
 builder.Services.AddHostedService<PushWorker>();
@@ -253,6 +255,11 @@ app.UseRateLimiter();
 app.Use(async (context, next) =>
 {
     try { await next(context); }
+    catch (CredentialBudgetUnavailableException) when (!context.Response.HasStarted)
+    {
+        context.Response.Headers.RetryAfter = "5";
+        await Results.Problem(statusCode: 503, title: "Authentication temporarily unavailable.").ExecuteAsync(context);
+    }
     catch (EmailCapacityException) when (!context.Response.HasStarted)
     {
         AbuseProtection.Rejected(context, "delivery-queue");

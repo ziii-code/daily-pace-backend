@@ -1,3 +1,5 @@
+using Pace.Application.Accounts;
+
 namespace Pace.Api.Authentication;
 
 public sealed class LoginThrottle(TimeProvider clock) : CredentialThrottle(clock, accountLimit: 8, addressLimit: 30);
@@ -61,5 +63,20 @@ public abstract class CredentialThrottle(TimeProvider clock, int accountLimit, i
                 starts.Enqueue(key);
             }
         }
+    }
+}
+
+internal sealed class LocalCredentialBudget(LoginThrottle login, PasswordChangeThrottle change) : ICredentialBudget
+{
+    public Task<int> AcquireAsync(CredentialAction action, string address, string account, CancellationToken token)
+    {
+        CredentialThrottle throttle = action switch
+        {
+            CredentialAction.Login => login,
+            CredentialAction.PasswordChange => change,
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
+        };
+        throttle.TryAcquire(address, account, out var seconds);
+        return Task.FromResult(seconds);
     }
 }

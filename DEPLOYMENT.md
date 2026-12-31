@@ -34,7 +34,7 @@ Railway limits each replica to 120 requests/minute and 16 concurrent requests be
 
 Registration, verification, resend, forgot-password and reset-code verification share the infrastructure guard before binding. Each then allows 8/minute per normalized email and 30 admitted requests/minute per endpoint. These admission limits do not change OTP lifetime, cooldown or database attempt counters. Refresh, logout and reset completion have separate 30/minute endpoint limits. Rejected requests return 429 with `Retry-After`. Full recovery or resend queues return 503 with `Retry-After` before checking account existence.
 
-Railway provides no verified anonymous client identity in this mode. Shared admission and infrastructure limits can still be exhausted. Never partition on caller-supplied forwarding headers. Credential windows retain only keyed email digests and have fixed capacities. Railway uses exact validated user IDs with idle partition eviction. Outside Railway only address buckets use bounded hashes, so IP collisions can share quota. Limits reset on restart and are local to one replica. Review edge protection before scaling. Monitor the `Pace.Security` meter's `pace.security.rejections` counter by fixed category. Public production requires a separate ingress and abuse-control review.
+Railway provides no verified anonymous client identity in this mode. Shared admission and infrastructure limits can still be exhausted. Never partition on caller-supplied forwarding headers. Credential windows retain only keyed email digests and have fixed capacities. Railway uses exact validated user IDs with idle partition eviction. Outside Railway only address buckets use bounded hashes, so IP collisions can share quota. General API and email admission limits are local to one replica and reset on restart. Login and password-change windows persist in MySQL. Review edge protection before scaling. Monitor the `Pace.Security` meter's `pace.security.rejections` counter by fixed category. Public production requires a separate ingress and abuse-control review.
 
 Outside this mode, keep the existing explicit proxy allowlist and HTTPS enforcement. Leave framework-wide forwarded header switches unset in every environment.
 
@@ -204,7 +204,7 @@ Generate 32 random bytes with a cryptographically secure password manager or sec
 
 ### Controlled rollout
 
-1. Back up MySQL. Verify the migration history ends at `20261226180000_PersonalRemindersAndWebPush`. Review the additive migration script using the migration procedure above. Avoid mixed versions by quiescing authentication writes and allowing both old in-memory queues and in-flight sends to drain.
+1. Back up MySQL. For the initial Batch 8.2 upgrade, verify the migration history ends at `20261226180000_PersonalRemindersAndWebPush`. Review the additive migration script using the migration procedure above. Avoid mixed versions by quiescing authentication writes and allowing both old in-memory queues and in-flight sends to drain.
 2. Run `dotnet /app/Pace.Api.dll --migrate` from the reviewed image with the separate migration connection. Verify `20261231125026_DurableEmailDelivery` and three seeded counters (1 verification, 2 recovery, 3 outbound). Coordinate the runtime grants before starting the new API. Do not give the application DDL rights.
 3. With a DBA connection, verify the actual database and the exact runtime account host. Substitute both placeholders below for the verified values. Preserve existing grants.
 
@@ -224,3 +224,17 @@ Monitor backlog, oldest age, retries, provider credential pauses, missing keys, 
 Pending intake expires in two minutes. OTP mail keeps its original ten-minute deadline and is suppressed below 30 seconds remaining. Password-change notices expire after 24 hours. Retries use 15, 30, 60 and 120 seconds plus up to 20 percent jitter, respecting longer Retry-After within the deadline. Terminal processing erases encrypted content and key metadata. Cleanup removes terminal rows in batches after seven days. Database backups and binlogs follow their own retention schedules.
 
 For rollback, stop new authentication writes and drain active work first. Resolve any uncertain sends as above. Stop every new worker before bringing back older API instances. Preserve the additive tables, key versions, counters and migration history. If draining is impossible, keep writes paused and recover the new worker first. Never replay old rows through the legacy queues. Do not run a down migration against pending work.
+
+## Batch 8.3 persistent credential limits
+
+Before startup, provision `SecurityCounters__HmacKey` as a sealed, independent standard Base64 encoding of 32 random bytes. Use the same secret across replicas and restarts, including development restarts. Never reuse the OTP, outbox, VAPID or JWT key. Changing the counter key creates new partitions. For planned rotation quiesce sign-ins and password changes for a full minute, then switch all writers together.
+
+Review the additive migration `20261231130309_PersistentCredentialCounters`. The separate migration job (`dotnet /app/Pace.Api.dll --migrate`) applies all pending migrations, including Batch 8.2 if necessary. Verify the two seeded policy rows with Bucket zero. Grant only the following additional runtime access after substituting the verified database and account host.
+
+```sql
+GRANT SELECT, INSERT, UPDATE, DELETE ON `<database>`.`CredentialCounters` TO 'pace_runtime'@'<host>';
+```
+
+Coordinate cutover across replicas. The first deployment starts empty windows. Verify sign-in, 429 with Retry-After and password change in an isolated environment. Rollback to 8.2 restores in-memory credential counters. Keep the additive table and secret intact.
+
+Each policy locks its own guard row for the two-budget check and charge. The lock is released before password hashing or account mutation. Storage is capped per policy at 16,384 account keys and 8,192 address keys, plus the guard. Expiry uses MySQL UTC time. Each admission removes up to 64 expired rows and the scheduled sweep removes up to 512 per policy per minute. Monitor counter storage errors, cleanup warnings and lock waits. Missing guard rows or database failures cause generic HTTP 503 without local fallback. OTP challenges, retry counts and general API limits are unchanged.

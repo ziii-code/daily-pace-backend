@@ -10,7 +10,7 @@ namespace Pace.Api.Controllers;
 [Authorize]
 [Route("api/auth")]
 public sealed class PasswordChangeController(PasswordChangeService passwords, ICurrentUser current,
-    PasswordChangeThrottle throttle) : ControllerBase
+    ICredentialBudget throttle) : ControllerBase
 {
     [HttpPost("change-password")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
@@ -30,7 +30,8 @@ public sealed class PasswordChangeController(PasswordChangeService passwords, IC
         var address = RailwayIngress.HasEdgeTransport(HttpContext)
             ? userId.ToString("N")
             : AbuseProtection.AddressKey(HttpContext);
-        if (!throttle.TryAcquire(address, userId.ToString("N"), out var retrySeconds))
+        var retrySeconds = await throttle.AcquireAsync(CredentialAction.PasswordChange, address, userId.ToString("N"), cancellationToken);
+        if (retrySeconds > 0)
         {
             AbuseProtection.Rejected(HttpContext, "password-change", retrySeconds);
             return Problem(statusCode: StatusCodes.Status429TooManyRequests, title: "Too many password change attempts.");

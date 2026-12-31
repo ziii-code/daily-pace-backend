@@ -71,7 +71,7 @@ In Swagger, sign in with a verified fictional account and keep its access and re
 
 The recovery code and grant use distinct HMAC purposes derived from the existing configured HMAC key. Rotating that key invalidates outstanding email verification codes and password recovery credentials. For production, configure retention cleanup for reset challenges and attempts after their applicable security windows. See [durable email operations](DEPLOYMENT.md#batch-82-durable-account-email).
 
-Login allows eight attempts per normalized email per minute and 30 per connecting IP per minute. The in-memory counters are bounded, reset automatically, and apply to successful and unsuccessful login attempts. Missing or malformed input returns HTTP 400. Invalid credentials and unavailable accounts return the same HTTP 401 response.
+Browser and API login share eight attempts per normalized email and 30 per address in one-minute windows. Railway uses one shared address budget because forwarding headers are untrusted. Successful and unsuccessful attempts count. Login and password-change counters persist in MySQL across restarts. A 429 includes the remaining delay in Retry-After. If counter storage fails, authentication fails closed with a generic 503. Missing or malformed input returns HTTP 400. Invalid credentials and unavailable accounts return the same HTTP 401 response.
 
 ## Authenticated password change
 
@@ -85,7 +85,7 @@ Login allows eight attempts per normalized email per minute and 30 per connectin
 }
 ```
 
-The new password must contain 8–128 characters, differ from the current password, and match the confirmation exactly. Extra JSON fields are rejected. The endpoint returns `204 No Content` on success, `400` with field-level validation errors for invalid input or an incorrect current password, `401` for a missing or invalid session, and `429` when throttled. Password-change attempts have separate limits of five per authenticated account and 20 per connecting IP per minute.
+The new password must contain 8–128 characters, differ from the current password, and match the confirmation exactly. Extra JSON fields are rejected. The endpoint returns `204 No Content` on success, `400` with field-level validation errors for invalid input or an incorrect current password, `401` for a missing or invalid session, and `429` when throttled. Password-change attempts have separate limits of five per authenticated account and 20 per address per minute. On Railway the address partition for this operation uses the verified account ID.
 
 In Swagger, log in with a verified fictional account and authorize with its access token. Call change-password and expect `204`. Open [Mailpit](http://127.0.0.1:8025) to confirm a password-change notice arrived. The old access and refresh tokens should return `401`, and any outstanding password recovery code or grant should return `400`. Sign in with the new password to obtain a new session. The email is sent after the password change commits and contains no passwords or tokens.
 

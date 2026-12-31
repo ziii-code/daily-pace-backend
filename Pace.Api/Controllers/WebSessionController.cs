@@ -11,7 +11,7 @@ namespace Pace.Api.Controllers;
 [ApiController]
 [Route("api/web-session")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class WebSessionController(LoginService login, LoginThrottle throttle,
+public sealed class WebSessionController(LoginService login, ICredentialBudget throttle,
     SessionService sessions, IHostEnvironment environment) : ControllerBase
 {
     [HttpPost]
@@ -33,7 +33,8 @@ public sealed class WebSessionController(LoginService login, LoginThrottle throt
         }
 
         var email = AccountUser.NormalizeEmail(request.Email);
-        if (!throttle.TryAcquire(AbuseProtection.AddressKey(HttpContext), email, out var retrySeconds))
+        var retrySeconds = await throttle.AcquireAsync(CredentialAction.Login, AbuseProtection.AddressKey(HttpContext), email, token);
+        if (retrySeconds > 0)
         {
             AbuseProtection.Rejected(HttpContext, "login", retrySeconds);
             return Problem(statusCode: StatusCodes.Status429TooManyRequests, title: "Too many login attempts.");
